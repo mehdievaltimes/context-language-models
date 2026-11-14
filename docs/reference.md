@@ -1,0 +1,145 @@
+# Reference
+
+Detail behind the [README](../README.md). Statements about the reference harness refer to commit `4831982`.
+
+## Guarantees
+
+- **Nothing is hidden from a snapshot.** Files are hashed raw. `.gitignore`, `.gitattributes` and a nested `.git` are recorded as ordinary files. Symlinks are recorded, not followed. FIFOs and devices are skipped and listed.
+- **The model cannot forge a record.** Its reasoning is stored as a string inside `event.json`, which the harness writes.
+- **A branch only moves forward.** Each commit is a compare-and-swap on the branch head. `verify(expect=<saved head>)` detects a rewind or a foreign commit.
+
+## Record
+
+The store is written to a `ctxvc/` folder beside the trial's agent log folder (`ctxvc_dir=...` overrides). It must be on the host and not mounted into the sandbox.
+
+Each commit holds three files:
+
+| File | Contents |
+|---|---|
+| `LIVE_CTX_MAIN.txt` | The editable context as the model sees it |
+| `PINNED.txt` | System prompt, task, rollback ledger |
+| `messages.json` | The exact message list |
+
+A model edit is two commits. `model/edit` is the file as the model left it. `harness/apply` or `harness/reject` is what the harness made of it. The split shows that on any accepted edit, upstream's parser turns every tool turn into a user turn.
+
+In Python, pass `line_roles=ctx_turn_roles` to `rewritten_observations` and `carried_observations`.
+
+## Recall (`ctxvc_recall=true`)
+
+Everything removed from the context, by the model's edits or by a rollback, is copied to `/tmp/.ctx_removed/` in the sandbox: one `step-NNNN.txt` per turn plus `LOG.txt`. A paragraph in the system prompt says it is there.
+
+- It holds only what was removed, including the original of a rewritten line.
+- `LOG.txt` gives the step, who removed the text, and why. For the model's own edits the reason is its reasoning from that turn.
+- The receipt the harness prints after an edit names the file the removed text went to.
+- Lines are capped at 400 characters, so a search returns little besides the match.
+- The copy is rebuilt from the host history. The model can damage its copy but not the record.
+- A command that names the folder is flagged (`cause.recall`), so recall use is a query.
+
+## Disk (`ctxvc_disk=true`)
+
+After every command the sandbox is scanned for files that changed, and the commit carries them under `disk/`.
+
+- **Recorded:** every file created, written, renamed or deleted since the task's setup. Pass a colon-separated list of folders instead of `true` to watch only those.
+- **Left out:** `/proc`, `/sys`, `/dev`, Harbor's `/logs`, the three files Docker rewrites when it attaches a network, and the harness's own folders.
+- **Cost:** one extra command per turn, 0.13 s on average in the one real run.
+- **Footprint:** a folder `/tmp/.ctx_disk` holding one empty file. The model can see it.
+- **Failures:** a scan that cannot run is counted as a gap and named in the next commit's `extra["disk"]`. Files too large to store are named there too.
+- **Trust:** the scan uses the sandbox's own `find` and `tar`, so a model that replaced them could hide a write. It cannot change what is already recorded.
+
+To add the files to a run recorded without them:
+
+```bash
+scripts/backfill_disk.sh runs/trials/<trial>
+```
+
+It starts a fresh container, re-runs the recorded commands with no model, scans after each, and writes branch `disk/main` in the same store. Each re-run command records whether its output matched the original's.
+
+## Replay
+
+```bash
+harbor trial start ... -a ctxvc.clm:VersionedClmAgent --agent-kwarg ctxvc_dir=<original trial>/ctxvc --agent-kwarg ctxvc_fork=<commit> --agent-kwarg ctxvc_name=<label>
+```
+
+The run resumes from the end of that commit's turn on branch `cf/<label>/<i>`. Give it the original's `max_steps`, `lm_call_cap` and budget settings. What the original had used is subtracted.
+
+| `ctxvc_intervention` | Effect at the fork |
+|---|---|
+| (none) | Resample: the same state, a fresh continuation. The baseline arm. |
+| `revert` | Undo the edit made in that turn |
+| `fold` | Apply only the parser's role change. No words change. |
+| `receipt` | Add the pointer to the removed-text file to that turn's edit receipt. Needs recall. |
+| `drop:<regex>` | Delete matching text from the editable messages |
+| `module:function` | Use the list returned by `function(messages, protect)` |
+
+Recall can be switched on or off at a fork. The change is recorded as a `researcher/intervene` commit. Two forks from one commit, with and without recall, are the paired test of whether recall repairs a loss. `scripts/fork_pairs.sh` runs them.
+
+What a replay restores:
+
+| Part | How |
+|---|---|
+| Context | The exact message list and the rollback ledger |
+| Harness | Budget-controller state and the remaining step and model-call allowances |
+| Sandbox | Every recorded command is re-run in order in a fresh container. A `harness/restore` commit reports `outputs_matched` and, with disk recording, `files_matched`. |
+| Task stream (ContextBench) | Advanced to the operation the original had reached |
+
+Anything outside the context and the sandbox, such as a service or random-number state, is not restored. Check `outputs_matched` before trusting a replay.
+
+## What has been run
+
+- **Scripted model, upstream loop unmodified:** recording, recall, replay and disk (`tests/test_clm_agent.py`). The state committed before every model call equals upstream's per-call snapshot. The final commit equals its `trajectory.json`. Step counts equal its timing log.
+- **Real model in Docker (Qwen3.5-9B, 8K budget):** recording, recall, forks, disk backfill of three runs, and one run with disk recording from the start. All histories verify. Numbers are in `PAPER_PLAN.md`.
+- **Not run with a real model:** `revert`, `fold`, `drop`, a hosted API, a GPU server.
+- **Not confirmed:** that Harbor mounts only a trial's `agent/`, `verifier/` and `artifacts/` folders into the container. The store sits in a sibling `ctxvc/` folder.
+
+## Local setup (Apple silicon Mac, 16 GB)
+
+These folders are not in the repository:
+
+| Folder | Contents |
+|---|---|
+| `third_party/context-language-models/` | [The reference harness](https://github.com/facebookresearch/context-language-models) at `4831982` |
+| `third_party/ContextBench/` | [The benchmark](https://github.com/RulinShao/ContextBench) at `fb533c1` |
+| `.venv/` | Python 3.13 with Harbor 0.16.1 and litellm |
+| `models/qwen3.5-9b/` | `Qwen3.5-9B-Q4_K_M.gguf`, served by llama.cpp |
+| `runs/` | Trial folders and history stores |
+
+Docker runs in a Colima VM (2 CPUs, 2 GB): `colima start`, `colima stop`. `scripts/env.sh` sets the paths and a project-local Docker config.
+
+Serve the model:
+
+```bash
+scripts/serve_local.sh
+```
+
+Run a trial in a second terminal:
+
+```bash
+scripts/run_trial.sh runs/pilot/tasks/kv-R180-seed42 openai/qwen3.5-9b --agent-kwarg api_base=http://127.0.0.1:8008/v1 --agent-kwarg context_budget_tokens=8192 --agent-kwarg context_budget_reserve_tokens=1024 --agent-kwarg max_tokens=2048
+```
+
+16 GB limits the local model to a budget of about 8K to 12K tokens, so the paper's 32K tasks do not fit. Build smaller ones with the benchmark's own generator:
+
+```bash
+. scripts/env.sh && python -m contextbench.cli generate --budget 8192 --reserve 1024 --family kv_store --seed 42 --knob records=180 --knob records_per_chunk=20 --knob queries=6 --out-dir runs/pilot/instances/kv-R180 --receipt
+```
+
+```bash
+. scripts/env.sh && python -m contextbench.cli package --budget 8192 --reserve 1024 --instance-dir runs/pilot/instances/kv-R180 --out-dir runs/pilot/tasks --name kv-R180-seed42
+```
+
+Measured speed: about 170 tokens per second reading and 15 per second writing.
+
+For a hosted model, export the provider's key in your own shell and pass `<provider>/<model-id>` as the model. No budget flags are needed, because the agent defaults to the paper's 32,768-token settings. This route has not been run.
+
+## The built-in testbed
+
+`ctxvc.harness` is a small testbed, not a reimplementation of the reference harness.
+
+| | Reference harness | `ctxvc.harness` |
+|---|---|---|
+| Context file | Plain text, a `[[CTX_TURN n role=r]]` header per message | One JSON message per line |
+| System prompt and task | Pinned outside the file | Inside the file, so editable |
+| When the edit applies | Before this turn's assistant message and tool output are added | After the assistant message, before the tool output |
+| Unreadable edit | Tolerant parse never fails | Recorded, then rolled back |
+| Size gate | `fit` / `shrink` | None |
+| History | A snapshot per model call | A commit per event, outside the model's reach |

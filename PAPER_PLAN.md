@@ -427,7 +427,7 @@ The run can be continued from its head by a fork. The three commits where a look
 
 ## What is needed next
 
-1. **Paper-scale runs.** This Mac runs Qwen3.5-9B at an 8K budget (see `README.md`). The paper used Qwen3.6-27B and Qwen3.5-9B on vLLM and Claude 4.6 Sonnet at 32K; that needs a hosted API or a GPU server. The first GPU session has to establish four things, in this order:
+1. **Paper-scale runs.** This Mac runs Qwen3.5-9B at an 8K budget (see `docs/reference.md`). The paper used Qwen3.6-27B and Qwen3.5-9B on vLLM and Claude 4.6 Sonnet at 32K; that needs a hosted API or a GPU server. The first GPU session has to establish four things, in this order:
    - The pipeline runs unchanged against vLLM at the 32K budget: recording, recall and disk recording on, histories that verify, counts that match upstream's own logs.
    - A fork restores on that machine: the recorded commands re-run and their outputs match.
    - The model can use what it is given. Measure how often it opens the removed copy or `LOG.txt` without being told to, and whether what it retrieves ends up in an answer. On this Mac the 9B model opened the removed copy in 1 of 4 recorded runs, so this is the open risk.
