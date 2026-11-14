@@ -87,7 +87,7 @@ Anything outside the context and the sandbox, such as a service or random-number
 ## What has been run
 
 - **Scripted model, upstream loop unmodified:** recording, recall, replay and disk (`tests/test_clm_agent.py`). The state committed before every model call equals upstream's per-call snapshot. The final commit equals its `trajectory.json`. Step counts equal its timing log.
-- **Real model in Docker (Qwen3.5-9B, 8K budget):** recording, recall, forks, disk backfill of three runs, and one run with disk recording from the start. All histories verify. Numbers are in `PAPER_PLAN.md`.
+- **Real model in Docker (Qwen3.5-9B, 8K budget):** recording, recall, forks, disk backfill of three runs, and one run with disk recording from the start. All histories verify. Numbers are in [results.md](results.md).
 - **Not run with a real model:** `revert`, `fold`, `drop`, a hosted API, a GPU server.
 - **Not confirmed:** that Harbor mounts only a trial's `agent/`, `verifier/` and `artifacts/` folders into the container. The store sits in a sibling `ctxvc/` folder.
 

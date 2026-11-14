@@ -4,7 +4,8 @@ Draft written 2026-11-13 and revised the same day. Working title from `PAPER_PLA
 
 **Status of this draft.** Sections 1 to 5 contain no results. Section 6 reports the pilot runs recorded in `PAPER_PLAN.md` and nothing beyond them. Section 7 is related work, taken from a check of each item against its full text or repository source. Every factual statement carries a source tag in square brackets, to be removed before submission:
 
-- `[README]`, `[PLAN]`: `README.md` with `docs/reference.md` (the detail moved there on 2026-11-14), and `PAPER_PLAN.md`.
+- `[README]`: `README.md` with `docs/reference.md`, where its detail moved on 2026-11-14.
+- `[PLAN]`: `PAPER_PLAN.md` with `docs/results.md` (pilot results) and `notes/positioning.md` (prior work for each question), where its detail moved on the same day.
 - `[clm.py]`, `[store.py]`, `[provenance.py]`, `[bisect.py]`: files in `ctxvc/`.
 - `[tests/...]`: a test in `tests/` that checks the statement with a scripted model.
 - `[upstream <file>]`: the reference harness as cloned in `third_party/context-language-models` at commit `4831982`. I read these files directly.

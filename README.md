@@ -78,7 +78,7 @@ Full detail, including local setup: [docs/reference.md](docs/reference.md).
 
 ## Status
 
-- **Run with a real model:** recording, recall, replay and disk recording, with Qwen3.5-9B at an 8K budget in Docker, on small ContextBench tasks. Results are in [PAPER_PLAN.md](PAPER_PLAN.md).
+- **Run with a real model:** recording, recall, replay and disk recording, with Qwen3.5-9B at an 8K budget in Docker, on small ContextBench tasks. Results are in [docs/results.md](docs/results.md).
 - **Checked against upstream:** the record equals upstream's own snapshots, trajectory and step counts (scripted model, `tests/test_clm_agent.py`).
 - **Not yet run with a real model:** the `revert`, `fold` and `drop` interventions, a hosted API, a GPU server, and the paper's 32K settings.
 
@@ -90,5 +90,5 @@ Full detail, including local setup: [docs/reference.md](docs/reference.md).
 | `scripts/` | Run a trial, serve a local model, fork pairs, backfill the disk record |
 | `examples/` | A scripted demo; `kv_ledger.py` traces every value in a key-value run |
 | `tests/` | The adapter tests need Harbor and litellm and are skipped without them |
-| `docs/reference.md` | Recall, disk, replay, guarantees, local setup |
-| `PAPER_PLAN.md`, `paper/`, `notes/` | Plan and pilot results, draft, reading notes |
+| `docs/` | `reference.md` (recall, disk, replay, guarantees, local setup), `results.md` (every pilot run) |
+| `PAPER_PLAN.md`, `paper/`, `notes/` | Plan, draft, reading notes and prior work |
