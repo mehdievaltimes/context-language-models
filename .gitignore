@@ -1,0 +1,15 @@
+# Local environment and machine config
+.venv/
+.docker-config/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Model weights (5.3 GB)
+models/
+
+# Upstream clones, unmodified: context-language-models at 4831982, ContextBench at fb533c1
+third_party/
+
+# Recorded runs: trial folders and history stores (73 MB). Not in this repository.
+runs/

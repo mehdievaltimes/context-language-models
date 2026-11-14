@@ -1,0 +1,895 @@
+"""Record, recall and replay for the reference CLM harness.
+
+Targets facebookresearch/context-language-models at commit 4831982. Nothing
+upstream is modified: `instrument()` wraps the harness's own ContextEnv and
+BudgetController objects, and `versioned(ClmAgent)` returns a subclass that
+does that wiring and adds two overrides.
+
+    harbor trial start ... -a ctxvc.clm:VersionedClmAgent     (ctxvc and clm/ on PYTHONPATH)
+
+RECORD. In that harness the context is a message list held on the host. Before
+each command the editable part is rendered to a file in the sandbox; afterwards
+the file is read back and, if it changed and passes the size gate, parsed into a
+new message list. The store commits three files:
+
+    LIVE_CTX_MAIN.txt   the editable region exactly as the model sees it
+    PINNED.txt          the pinned prefix (system prompt, task, rollback ledger)
+    messages.json       the exact message list, for restoring a state
+
+Events, in the order the harness produces them (step = index of the model call):
+
+    system/init, user/append          the opening prompt and task
+    harness/remind                    budget nudge, final-turn or finalize notice
+    harness/rollback                  newest turns dropped at the context limit
+    model/exec                        the command ran and left the file alone
+    model/edit                        the file as the model left it (raw, before the harness parses it)
+    harness/apply | harness/reject    what the harness made of that edit
+    model/append, tool/append         the turn's assistant message and tool output
+    researcher/intervene              a change made at a fork (replay only)
+
+RECALL (`ctxvc_recall=true`). Everything removed from the context, by a model
+edit or a rollback, is copied into a folder in the sandbox, one file per turn,
+and the system prompt says so. The copy is derived from the host history, so
+the model can damage its copy but not the record.
+
+REPLAY (`ctxvc_fork=<commit>`). Continue from the end of that commit's turn on a
+new branch `cf/<name>/<i>` of the same store, optionally after an intervention
+(`ctxvc_intervention`): `revert` (undo the edit made in that turn), `fold` (apply only
+the harness's role change, no text change), `drop:<regex>` (delete matching text) or
+`module:function` (any change to the message list).
+The message list and the harness's own counters are restored. The sandbox is rebuilt
+by re-running every recorded command in the fresh container, each against the context
+file it originally saw; a `harness/restore` commit reports how many outputs matched the
+recorded ones. On a ContextBench task the operation stream is advanced to the fork point.
+
+DISK (`ctxvc_disk=true`, or a colon-separated list of folders to watch). After every
+command the sandbox is asked which files changed, and the commit for that command
+carries them under `disk/` (see disk.py). The model's notes about what it saved can
+then be checked against what was on the disk at that commit. At a fork, the rebuilt
+sandbox's files are compared with the recorded ones and the `harness/restore` commit
+says how many match.
+
+BACKFILL (`ctxvc_fork=<last commit> ctxvc_backfill=true`). For a run recorded without
+DISK: re-run its commands in a fresh container, scan after each, and write a branch
+`disk/<branch>` that repeats every event of the run with the files attached. No model
+is called. Each copied command says whether its output matched the recorded one, which
+is the evidence that the rebuilt files are the files the run had.
+"""
+
+from __future__ import annotations
+
+import copy
+import importlib
+import json
+import logging
+import re
+import textwrap
+import time
+from collections import Counter
+from difflib import SequenceMatcher
+from pathlib import Path, PurePosixPath
+from typing import Any, Callable
+
+from .disk import DiskWatch, states as disk_states
+from .store import Event, Store
+
+MIRROR = "LIVE_CTX_MAIN.txt"
+PINNED = "PINNED.txt"
+MESSAGES = "messages.json"
+
+log = logging.getLogger(__name__)
+Messages = list[dict[str, Any]]
+
+_HEADER = re.compile(r"^\[\[CTX_TURN\s+\d+\s+role=[A-Za-z]+\]\]\s*$")
+
+RECALL_NOTE = """
+
+## Removed context
+
+Anything removed from your context, by your own edits or by a rollback at the context limit, is kept in `{dir}/step-NNNN.txt` (one file per turn in which something was removed; `{dir}/LOG.txt` lists them, with the reason you gave for each edit). Text is kept as it was, except that a command you ran is shown one line per line and very long lines are wrapped. These files are outside your context and cost nothing until you read them, but whatever you print from them counts against your context. If you need something you deleted, search for that one thing and keep the output short, for example `grep -h 'pattern' {dir}/step-*.txt | sort -u | head -3`, and copy back only what you need."""
+
+
+def _content(msg: dict) -> str:
+    c = msg.get("content")
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return "".join(p if isinstance(p, str) else str(p.get("text", "")) for p in c if isinstance(p, (str, dict)))
+    return ""
+
+
+def thought_of(msg: dict) -> str | None:
+    """What the model said before acting: its reasoning, then any visible text."""
+    parts = [p for p in (msg.get("reasoning_content"), _content(msg)) if isinstance(p, str) and p.strip()]
+    return "\n".join(parts) or None
+
+
+def command_of(msg: dict) -> str | None:
+    for tc in msg.get("tool_calls") or []:
+        args = ((tc or {}).get("function") or {}).get("arguments")
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except ValueError:
+                return None
+        if isinstance(args, dict) and args.get("command") is not None:
+            return str(args["command"])
+    return None
+
+
+# ------------------------------------------------------------------- record
+
+
+class Recorder:
+    """Commits the harness's message list. Each public method is one hook point."""
+
+    def __init__(self, store: Store, staging: str | Path, render: Callable[[Messages, int], str], *,
+                 branch: str = "main", strict: bool = False, state: Callable[[], dict] | None = None,
+                 recall_dir: str | None = None, is_task_input: Callable[[dict], bool] | None = None,
+                 disk: DiskWatch | None = None):
+        self.store, self.render, self.branch, self.strict = store, render, branch, strict
+        self.state, self.recall_dir, self.disk = state, recall_dir, disk
+        # True for a user-role message that is task input (e.g. a benchmark's next operation)
+        # rather than a harness notice. Such messages are committed as user/append.
+        self.is_task_input = is_task_input or (lambda m: False)
+        self.staging = Path(staging)
+        self.staging.mkdir(parents=True, exist_ok=True)
+        self.last: Messages | None = None
+        self.thought: str | None = None
+        self.command: str | None = None
+        self.decision: Any = None
+        self.gaps = 0  # hooks that failed; the next commit carries the count
+        self.task_steps = 0  # upstream's task-step counter (free compaction turns do not count)
+        self._stepped: int | None = None
+
+    # ---------------------------------------------------------------- commits
+
+    def _commit(self, messages: Messages, protect: int, *, step: int, actor: str, kind: str,
+                cause: dict | None = None, thought: str | None = None, mirror: str | None = None) -> Event:
+        pinned = "\n\n".join(f"[[PINNED {i} role={m.get('role', 'user')}]]\n{_content(m)}"
+                             for i, m in enumerate(messages[:protect], 1))
+        (self.staging / PINNED).write_text(pinned + "\n", encoding="utf-8")
+        text = self.render(messages, protect) if mirror is None else mirror
+        (self.staging / MIRROR).write_text(text if text.endswith("\n") or not text else text + "\n", encoding="utf-8")
+        (self.staging / MESSAGES).write_text(json.dumps(messages, indent=1, ensure_ascii=False, default=str) + "\n",
+                                             encoding="utf-8")
+        extra: dict[str, Any] = {"gaps": self.gaps} if self.gaps else {}
+        if self.state is not None:
+            extra["harness"] = {"task_steps": self.task_steps, "protect": protect, **self.state()}
+        notes = self.disk.take_notes() if self.disk is not None else None
+        if notes:
+            extra["disk"] = notes
+        ev = self.store.commit(self.staging, step=step, actor=actor, kind=kind, cause=cause, thought=thought,
+                               branch=self.branch, extra=extra or None,
+                               disk=self.disk.tree() if self.disk is not None else None)
+        self.last = copy.deepcopy(messages)
+        return ev
+
+    def _safely(self, fn: Callable[[], None]) -> None:
+        """A recorder that can crash a long run is worse than a gap, so by default failures are counted."""
+        try:
+            fn()
+        except Exception:
+            if self.strict:
+                raise
+            self.gaps += 1
+            log.exception("ctxvc: recording failed; the next commit will carry gaps=%d", self.gaps)
+
+    def _init(self, messages: Messages, protect: int) -> None:
+        self._commit(messages[:1], 1, step=0, actor="system", kind="init")
+        if len(messages) > 1:
+            self._commit(messages[:protect], protect, step=0, actor="user", kind="append")
+        extra = messages[protect:]
+        if extra and all(self.is_task_input(m) for m in extra):
+            self._tail(messages, protect, 0)
+        elif extra:
+            self._commit(messages, protect, step=0, actor="harness", kind="resume",
+                         cause={"note": "context replayed from an earlier run"})
+
+    def _tail(self, messages: Messages, protect: int, step: int) -> None:
+        """Commit whatever was appended since the last commit, one event per message."""
+        if self.last is None:
+            return self._init(messages, protect)
+        if messages == self.last:
+            return
+        n = len(self.last)
+        if messages[:n] != self.last:
+            self._commit(messages, protect, step=step, actor="harness", kind="update",
+                         cause={"note": "context changed outside a recorded event"})
+            return
+        prev_role = None
+        for i in range(n, len(messages)):
+            role = messages[i].get("role")
+            state = messages[: i + 1]
+            if role == "assistant":
+                if self._stepped != step:  # a turn with no command (no tool call, or a status query) costs a step
+                    self.task_steps += 1
+                    self._stepped = step
+                self._commit(state, protect, step=step, actor="model", kind="append",
+                             cause={"command": self.command}, thought=self.thought)
+            elif role == "tool":
+                self._commit(state, protect, step=step, actor="tool", kind="append",
+                             cause={"tool": "bash", "command": self.command})
+            elif self.is_task_input(messages[i]):  # released by this turn; the next turn works on it
+                self._commit(state, protect, step=step, actor="user", kind="append",
+                             cause={"source": "task stream"})
+            else:  # a harness notice: a reply to this turn, or a reminder ahead of the next one
+                reply = prev_role == "assistant"
+                note = _content(messages[i]).strip().splitlines()[0][:160] if _content(messages[i]).strip() else ""
+                self._commit(state, protect, step=step if reply else step + 1, actor="harness",
+                             kind="append" if reply else "remind", cause={"note": note})
+            prev_role = role
+
+    # ------------------------------------------------------------------ hooks
+
+    def before_evaluate(self, messages: Messages, protect: int, step: int) -> None:
+        """Top of a loop iteration: the previous turn's appends are now in `messages`."""
+        self._safely(lambda: self._tail(messages, protect, step))
+
+    def after_evaluate(self, decision: Any) -> None:
+        self.decision = decision
+
+    def before_call(self, messages: Messages, protect: int, step: int) -> None:
+        """Just before the model is called: commit what the budget check did."""
+        def run() -> None:
+            if self.last is None:
+                return self._init(messages, protect)
+            if messages == self.last:
+                return
+            dec = self.decision
+            cause = {"action": getattr(dec, "action", None), **(getattr(dec, "log", None) or {})}
+            n = len(self.last)
+            if messages[:n] == self.last:
+                for i in range(n, len(messages)):
+                    self._commit(messages[: i + 1], protect, step=step, actor="harness", kind="remind", cause=cause)
+            else:
+                kind = "rollback" if cause["action"] == "rollback" else "update"
+                self._commit(messages, protect, step=step, actor="harness", kind=kind,
+                             cause={**cause, "turns_before": n, "turns_after": len(messages)})
+        self._safely(run)
+
+    def after_call(self, msg: dict) -> None:
+        self.thought, self.command = thought_of(msg), command_of(msg)
+
+    def after_step(self, command: str, before: Messages, rendered: str | None, read_back: str | None,
+                   obs: Any, messages: Messages, protect: int, step: int) -> None:
+        """After the command ran and the harness reconciled the file with the message list."""
+        def run() -> None:
+            result = getattr(obs, "result", None)
+            code = getattr(result, "return_code", None)
+            changed = bool(getattr(obs, "ctx_changed", False))
+            quiet = not (getattr(result, "stdout", "") or "").strip() and not (getattr(result, "stderr", "") or "").strip()
+            self._stepped = step
+            if not (changed and quiet and code == 0):  # upstream: only a silent, successful compaction is free
+                self.task_steps += 1
+            base: dict[str, Any] = {"command": command, "exit": code}
+            if self.recall_dir and self.recall_dir in command:
+                base["recall"] = True
+            edited = rendered is not None and read_back is not None and read_back.strip() != rendered.strip()
+            if not edited:
+                self._commit(messages, protect, step=step, actor="model", kind="exec", thought=self.thought,
+                             cause={**base, "touched_ctx": bool(getattr(obs, "touched_ctx", False))})
+                return
+            self._commit(before, protect, step=step, actor="model", kind="edit", cause=base,
+                         thought=self.thought, mirror=read_back)
+            note = (getattr(obs, "notes", "") or "").strip()
+            if changed:
+                roles = lambda ms: dict(Counter(str(m.get("role")) for m in ms[protect:]))  # noqa: E731
+                self._commit(messages, protect, step=step, actor="harness", kind="apply",
+                             cause={"note": note, "roles_before": roles(before), "roles_after": roles(messages)})
+            else:
+                self._commit(before, protect, step=step, actor="harness", kind="reject", cause={"note": note})
+        self._safely(run)
+
+    def finish(self, messages: Messages, protect: int, step: int) -> None:
+        self._safely(lambda: self._tail(messages, protect, step))
+
+
+# ------------------------------------------------------------------- recall
+
+
+_CALL = re.compile(r"^(.*?)\b(\w+) (\{\"command\".*\})\s*$")
+MAX_LINE = 400  # no line in the removed copy is longer than this
+
+
+def _readable(line: str) -> list[str]:
+    """Lines for the removed copy, short enough that a search returns the match and little else.
+
+    The mirror renders a tool call as ONE line, `bash {"command": "...\\n..."}`, however long the
+    command was, and such a line can also turn up inside tool output (a search that matched the
+    context file, say). The command is shown as it was typed, one line per line. Any line still
+    longer than MAX_LINE is wrapped at spaces.
+    """
+    out = [line]
+    m = _CALL.match(line)
+    if m:
+        try:
+            args = json.loads(m.group(3))
+        except ValueError:
+            args = None
+        if isinstance(args, dict) and isinstance(args.get("command"), str):
+            out = [f"{m.group(1)}{m.group(2)} command:"] + args["command"].splitlines()
+    short: list[str] = []
+    for l in out:
+        if len(l) <= MAX_LINE:
+            short.append(l)
+        else:
+            short.extend(textwrap.wrap(l, MAX_LINE, break_long_words=True, break_on_hyphens=False,
+                                       replace_whitespace=False, drop_whitespace=True) or [""])
+    return short
+
+
+def removed_text(before: str, after: str) -> str:
+    """Lines of `before` that are gone from `after`, grouped under the turn header they sat in."""
+    a, b = before.splitlines(), after.splitlines()
+    headers: list[str | None] = []
+    current = None
+    for line in a:
+        if _HEADER.match(line):
+            current = line
+        headers.append(current)
+    out: list[str] = []
+    shown: object = object()
+    for tag, i1, i2, _, _ in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag not in ("delete", "replace"):
+            continue
+        for i in range(i1, i2):
+            if _HEADER.match(a[i]) or not a[i].strip():
+                continue
+            if headers[i] != shown:
+                if out:
+                    out.append("")
+                out.append(headers[i] or "[[no turn header]]")
+                shown = headers[i]
+            out.extend(_readable(a[i]))
+    return "\n".join(out)
+
+
+def receipt_pointer(sandbox_dir: str, step: int) -> str:
+    """The line added to the harness's edit receipt: where the text this edit removed can be found."""
+    return (f"\n[the text this edit removed is kept in {sandbox_dir}/step-{step:04d}.txt; "
+            f"{sandbox_dir}/LOG.txt lists every removal and why]")
+
+
+def _why(thought: str | None) -> str:
+    """The model's own reason for an edit, on one line, for its history log."""
+    text = " ".join((thought or "").split())
+    return (text[:240] + "...") if len(text) > 240 else (text or "(no reasoning recorded)")
+
+
+class Removed:
+    """A copy, inside the sandbox, of everything removed from the context so far.
+
+    Built from the host history each turn, so it also covers the turns before a fork.
+    The model can read it with ordinary tools. Changing it changes only the copy.
+    """
+
+    def __init__(self, store: Store, branch: str, host_dir: str | Path, sandbox_dir: str):
+        self.store, self.branch, self.sandbox_dir = store, branch, sandbox_dir
+        self.host = Path(host_dir)
+        self.host.mkdir(parents=True, exist_ok=True)
+        self.log_file = self.host / "LOG.txt"
+        self.log_file.write_text("# step | characters removed | removed by | file | why\n", encoding="utf-8")
+        self.done = 0
+        self.pending: set[Path] = {self.log_file}
+        self.ready = False
+
+    def _mirror(self, ev: Event) -> str:
+        sha = ev.files.get(MIRROR)
+        return self.store.text(sha) if sha else ""
+
+    def update(self, limit: int | None = None) -> None:
+        """Bring the copy up to date: with the whole branch, or with its first `limit` events."""
+        events = self.store.log(self.branch)[:limit]
+        i = self.done
+        while i < len(events):
+            e = events[i]
+            if e.actor == "model" and e.kind == "edit":
+                if i + 1 >= len(events):
+                    break  # the harness has not yet said whether it applied the edit
+                if events[i + 1].kind == "apply" and i > 0:
+                    self._add(e.step, self._mirror(events[i - 1]), self._mirror(e), "your edit", _why(e.thought))
+            elif e.kind == "rollback" and i > 0:
+                self._add(e.step, self._mirror(events[i - 1]), self._mirror(e), "a rollback at the context limit",
+                          "the context went over its limit, so the harness dropped the newest turns")
+            i += 1
+        self.done = i
+
+    def _add(self, step: int, before: str, after: str, who: str, why: str) -> None:
+        text = removed_text(before, after)
+        if not text:
+            return
+        f = self.host / f"step-{step:04d}.txt"
+        with open(f, "a", encoding="utf-8") as fh:
+            fh.write(f"# removed at step {step} by {who}\n{text}\n")
+        with open(self.log_file, "a", encoding="utf-8") as fh:
+            fh.write(f"{step} | {len(text)} | {who} | {f.name} | {why}\n")
+        self.pending |= {f, self.log_file}
+
+    async def sync(self, environment: Any, limit: int | None = None) -> None:
+        self.update(limit)
+        if not self.ready:
+            await environment.exec(command=f"mkdir -p {self.sandbox_dir}", timeout_sec=10)
+            self.ready = True
+        for f in sorted(self.pending):
+            await environment.upload_file(str(f), f"{self.sandbox_dir}/{f.name}")
+        self.pending.clear()
+
+
+async def _watch(rec: Recorder, environment: Any, scan: bool = True) -> dict | None:
+    """Bring the record of the sandbox's files up to date. A failure is a gap, not a crash."""
+    disk = rec.disk
+    if disk is None:
+        return None
+    try:
+        if not disk.ready:
+            await disk.baseline(environment)
+            return None
+        return await disk.scan(environment) if scan else None
+    except Exception as e:
+        if rec.strict:
+            raise
+        rec.gaps += 1
+        disk.failed(e)
+        log.exception("ctxvc: could not scan the sandbox's files")
+        return None
+
+
+def instrument(ctx_env: Any, budget: Any, rec: Recorder, step: Callable[[], int],
+               removed: Removed | None = None) -> None:
+    """Wrap a ContextEnv and a BudgetController in place so every context event reaches `rec`.
+
+    `step` returns the index of the current model call (ClmAgent.n_lm_calls).
+    """
+    seen: dict[str, Any] = {}
+    write, read, do_step, evaluate = ctx_env.write_mirror, ctx_env.read_mirror, ctx_env.step, budget.evaluate
+
+    async def write_mirror(environment: Any, messages: Messages) -> str:
+        seen["rendered"] = await write(environment, messages)
+        return seen["rendered"]
+
+    async def read_mirror(environment: Any) -> str | None:
+        seen["read_back"] = await read(environment)
+        return seen["read_back"]
+
+    async def step_(command: str, messages: Messages, *, environment: Any, pending: dict | None = None) -> Any:
+        before = copy.deepcopy(messages)
+        seen.clear()
+        if pending is not None:
+            rec.after_call(pending)
+        if removed is not None:
+            try:
+                await removed.sync(environment)
+            except Exception:
+                if rec.strict:
+                    raise
+                rec.gaps += 1
+                log.exception("ctxvc: could not refresh the removed-context copy")
+        await _watch(rec, environment, scan=False)  # the starting point, if nothing set it earlier
+        obs = await do_step(command, messages, environment=environment, pending=pending)
+        await _watch(rec, environment)  # what the command left on the disk goes into this turn's commits
+        if (removed is not None and getattr(obs, "ctx_changed", False) and seen.get("rendered") is not None
+                and seen.get("read_back") is not None and removed_text(seen["rendered"], seen["read_back"])):
+            obs.notes = (obs.notes or "") + receipt_pointer(removed.sandbox_dir, step())
+        rec.after_step(command, before, seen.get("rendered"), seen.get("read_back"), obs, messages,
+                       ctx_env.protect, step())
+        return obs
+
+    def evaluate_(messages: Messages) -> Any:
+        rec.before_evaluate(messages, ctx_env.protect, step())
+        decision = evaluate(messages)
+        rec.after_evaluate(decision)
+        return decision
+
+    ctx_env.write_mirror, ctx_env.read_mirror, ctx_env.step, budget.evaluate = write_mirror, read_mirror, step_, evaluate_
+
+
+# ------------------------------------------------------------------- replay
+
+
+class ForkError(RuntimeError):
+    pass
+
+
+def end_of_turn(store: Store, rev: str, branch: str) -> Event:
+    target = store.event(rev)
+    events = store.log(branch)
+    if target.sha not in {e.sha for e in events}:
+        raise ForkError(f"{rev} is not on branch {branch}")
+    return [e for e in events if e.step == target.step][-1]
+
+
+def intervene(store: Store, at: Event, branch: str, messages: Messages, protect: int,
+              spec: str | None, recall_dir: str | None = None) -> tuple[Messages, dict | None]:
+    """Apply an intervention to the message list at a fork. Returns (new messages, cause)."""
+    if not spec:
+        return messages, None
+    if spec == "receipt":
+        # As if the harness's receipt for the edit made in this turn had named the removed-text file.
+        turn = [e for e in store.log(branch) if e.step == at.step]
+        if not any(e.kind == "apply" for e in turn) or not recall_dir:
+            raise ForkError(f"no applied edit in the turn at step {at.step}, or recall is off")
+        out = copy.deepcopy(messages)
+        target = next((m for m in reversed(out[protect:]) if m.get("role") == "tool"
+                       and "edit applied" in _content(m)), None)
+        if target is None:
+            raise ForkError("the edit's receipt is no longer in the context")
+        pointer = receipt_pointer(recall_dir, at.step)
+        if pointer in _content(target):
+            raise ForkError("the receipt already names the file")
+        target["content"] = _content(target) + pointer
+        return out, {"intervention": "receipt", "step": at.step}
+    if spec == "revert" or spec.startswith("revert:"):
+        events = store.log(branch)
+        turn = [e for e in events if e.step == at.step]
+        edit = next((e for i, e in enumerate(turn[:-1]) if e.kind == "edit" and turn[i + 1].kind == "apply"), None)
+        if edit is None or (":" in spec and not edit.sha.startswith(spec.split(":", 1)[1])):
+            raise ForkError(f"no applied edit to revert in the turn at step {at.step}")
+        applied = json.loads(store.read(turn[turn.index(edit) + 1].sha, MESSAGES))
+        if messages[: len(applied)] != applied:
+            raise ForkError("the context changed again after that edit; cannot revert it alone")
+        original = json.loads(store.read(edit.parent, MESSAGES))
+        return original + messages[len(applied):], {"intervention": "revert", "edit": edit.sha}
+    if spec == "fold":
+        # What the harness's parser does to the context on ANY accepted edit, with no text changed:
+        # separates the effect of the role change from the effect of the model's own edit.
+        from clm_harness.context_utils.context_string import parse_back, render_editable
+
+        roles = lambda ms: dict(Counter(str(m.get("role")) for m in ms[protect:]))  # noqa: E731
+        out = parse_back(render_editable(messages, protect), messages[:protect])
+        if out == messages:
+            raise ForkError("nothing to fold: the context is already in the parser's normal form")
+        return out, {"intervention": "fold", "roles_before": roles(messages), "roles_after": roles(out)}
+    if spec.startswith("drop:"):
+        rx, n = re.compile(spec[5:]), 0
+        out = copy.deepcopy(messages)
+        for m in out[protect:]:
+            if isinstance(m.get("content"), str):
+                m["content"], k = rx.subn("", m["content"])
+                n += k
+        if not n:
+            raise ForkError(f"pattern matched nothing in the editable context: {spec[5:]}")
+        return out, {"intervention": "drop", "pattern": spec[5:], "matches": n}
+    module, _, func = spec.partition(":")
+    fn = getattr(importlib.import_module(module), func)
+    return fn(copy.deepcopy(messages), protect), {"intervention": spec}
+
+
+def sandbox_plan(store: Store, branch: str, at: Event) -> list[tuple[int, str, str, str | None, int]]:
+    """Every command run up to `at`: (step, command, the context file it saw, its recorded output,
+    the position of its event on the branch)."""
+    events = store.log(branch)
+    end = next(i for i, e in enumerate(events) if e.sha == at.sha)
+    plan = []
+    for i, e in enumerate(events[: end + 1]):
+        if not (e.actor == "model" and e.kind in ("exec", "edit") and (e.cause or {}).get("command")) or i == 0:
+            continue
+        sha = events[i - 1].files.get(MIRROR)
+        out = next((x for x in events[i + 1: end + 1]
+                    if x.step == e.step and x.actor == "tool" and x.kind == "append"), None)
+        recorded = json.loads(store.read(out.sha, MESSAGES))[-1].get("content") if out else None
+        plan.append((e.step, e.cause["command"], store.text(sha) if sha else "", recorded, i))
+    return plan
+
+
+def open_store(root: str | Path) -> tuple[Store, str]:
+    """Open or create `<root>/history.git`. Returns the store and a branch this run can start on."""
+    git = Path(root) / "history.git"
+    store = Store(git) if (git / "objects").is_dir() else Store.init(git)
+    taken, branch, n = set(store.branches()), "main", 1
+    while branch in taken:
+        n += 1
+        branch = f"run-{n}"
+    return store, branch
+
+
+def _flag(value: Any) -> bool:
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def versioned(base: type) -> type:
+    """Subclass of the reference `ClmAgent` that records every context event.
+
+    Agent kwargs (all optional):
+      ctxvc_dir           where the store lives. Default: a `ctxvc` folder beside the trial's agent
+                          log folder. Must be on the host and NOT mounted into the sandbox.
+      ctxvc_strict        raise instead of counting a gap when recording fails.
+      ctxvc_recall        give the model a copy of everything removed from its context.
+      ctxvc_fork          a commit: continue from the end of its turn on a new branch. `ctxvc_dir`
+                          must then point at the store that holds it. Pass the same `max_steps`
+                          and `lm_call_cap` as the original run; what it already used is subtracted.
+      ctxvc_fork_branch   the branch that commit is on (default main).
+      ctxvc_name          label for the new branch, cf/<name>/<i> (default "replay").
+      ctxvc_intervention  revert | fold | receipt | drop:<regex> | module:function, applied at the fork.
+      ctxvc_disk          true: record the files each command leaves anywhere in the sandbox.
+                          Or a colon-separated list of folders to watch instead of `/`.
+      ctxvc_backfill      with ctxvc_fork=<last commit of a run>: call no model. Re-run the run's
+                          commands in the fresh sandbox and write branch disk/<branch>, a copy of
+                          the run with the sandbox's files attached to every event.
+    """
+
+    stream_agent = hasattr(base, "cb_setup")  # a ContextBench agent: operations arrive from a stream
+
+    class VersionedClmAgent(base):  # type: ignore[misc, valid-type]
+        def __init__(self, logs_dir: Path, *args: Any, ctxvc_dir: str | None = None, ctxvc_strict: Any = False,
+                     ctxvc_recall: Any = False, ctxvc_fork: str | None = None, ctxvc_fork_branch: str = "main",
+                     ctxvc_name: str = "replay", ctxvc_intervention: str | None = None, ctxvc_disk: Any = False,
+                     ctxvc_backfill: Any = False, **kwargs: Any) -> None:
+            super().__init__(logs_dir, *args, **kwargs)
+            import clm_harness.clm_agent.harness as upstream
+            from clm_harness.context_utils.context_string import render_editable
+
+            root = Path(ctxvc_dir) if ctxvc_dir else Path(logs_dir).resolve().parent / "ctxvc"
+            recall = _flag(ctxvc_recall)
+            backfill = _flag(ctxvc_backfill)
+            if backfill and (not ctxvc_fork or ctxvc_intervention or recall):
+                raise ForkError("ctxvc_backfill needs ctxvc_fork (the run's last commit) and takes no "
+                                "intervention and no recall: it repeats the run as it was")
+            ctx_parent = PurePosixPath(self._ctx.paths.ctx_dir).parent
+            sandbox_dir = str(ctx_parent / ".ctx_removed")
+            watch = str(ctxvc_disk).strip()
+            roots = (["/"] if _flag(watch) or backfill and watch.lower() in ("", "false", "0", "no", "off", "none")
+                     else [] if watch.lower() in ("", "false", "0", "no", "off", "none")
+                     else [d for d in watch.split(":") if d])
+            note = RECALL_NOTE.format(dir=sandbox_dir)
+            self._ctxvc_offset = 0
+            self._ctxvc_ops = 0  # task-stream operations already delivered at the fork
+            self._ctxvc_plan: list[tuple[int, str, str, str | None, int]] = []
+            self._ctxvc_backfill: tuple[Store, list[Event], str] | None = None
+            self._ctxvc_was: dict[str, str] | None = None  # the sandbox's recorded files at the fork point
+            self._ctxvc_removed: Removed | None = None  # the removed-context copy of the run being rebuilt
+            start: Messages | None = None
+            cause: dict | None = None
+            saved: dict = {}
+
+            if ctxvc_fork:
+                store = Store(root / "history.git")
+                at = end_of_turn(store, ctxvc_fork, ctxvc_fork_branch)
+                state: Messages = json.loads(store.read(at.sha, MESSAGES))
+                saved = (at.extra or {}).get("harness") or {}
+                protect = int(saved.get("protect", self._protect))
+                start, cause = intervene(store, at, ctxvc_fork_branch, state, protect, ctxvc_intervention,
+                                         recall_dir=sandbox_dir if recall else None)
+                # Bring the recall paragraph of the pinned prompt in line with this run: add it,
+                # replace an older wording of it, or take it out when recall is off for this fork.
+                system, mark = _content(start[0]), "\n\n## Removed context"
+                had = mark in system
+                wanted = system.split(mark)[0] + (note if recall else "")
+                if wanted != system:
+                    start = copy.deepcopy(start)
+                    start[0]["content"] = wanted
+                    change = ("updated" if had else "enabled") if recall else "disabled"
+                    cause = {**(cause or {}), "recall": change}
+                history = store.log(ctxvc_fork_branch)
+                history = history[: next(i for i, e in enumerate(history) if e.sha == at.sha) + 1]
+                if backfill:
+                    branch, i = f"disk/{ctxvc_fork_branch}", 1
+                    while branch in store.branches():
+                        i += 1
+                        branch = f"disk/{ctxvc_fork_branch}-{i}"
+                    self._ctxvc_backfill = (store, history, branch)
+                else:
+                    label, i = re.sub(r"[^A-Za-z0-9_.-]", "-", ctxvc_name) or "replay", 0
+                    while f"cf/{label}/{i}" in store.branches():
+                        i += 1
+                    branch = f"cf/{label}/{i}"
+                    store.fork(at.sha, branch)
+                self._ctxvc_offset = at.step
+                self._restore_harness(saved, protect)
+                if backfill:
+                    self.max_steps = 0  # the loop makes no model call; the work is done in setup
+                self._ctxvc_ops = int(saved.get("ops_delivered") or 0)
+                self._ctxvc_plan = sandbox_plan(store, ctxvc_fork_branch, at)
+                self._ctxvc_was = disk_states(history)[-1]
+                if had:  # its commands could read the removed-context copy, so the rebuild provides it
+                    self._ctxvc_removed = Removed(store, ctxvc_fork_branch,
+                                                  root / f"removed-rebuild-{branch.replace('/', '_')}", sandbox_dir)
+            else:
+                store, branch = open_store(root)
+
+            # A ContextBench stream agent delivers each operation as a user message. Remember
+            # those texts so the record can tell task input from harness notices.
+            stream_texts: set[str] = set()
+            if stream_agent:
+                make = self.cb_user_turns
+
+                def cb_user_turns(texts: list[str]) -> list[dict[str, str]]:
+                    stream_texts.update(texts)
+                    return make(texts)
+
+                self.cb_user_turns = cb_user_turns  # type: ignore[method-assign]
+
+            tag = branch.replace("/", "_")
+            # Left out of the scan: kernel folders, Harbor's log mounts (written from the host),
+            # and the harness's own working folders.
+            disk = DiskWatch(store, root / f"disk-{tag}", roots=roots, scratch=str(ctx_parent / ".ctx_disk"),
+                             prune=["/logs", self._ctx.paths.ctx_dir, upstream._STATE_DIR, sandbox_dir]) if roots else None
+            self._rec = Recorder(store, root / f"staging-{tag}", render_editable, branch=branch,
+                                 strict=_flag(ctxvc_strict) or backfill, state=self._harness_state,
+                                 recall_dir=sandbox_dir if recall else None, disk=disk,
+                                 is_task_input=lambda m: m.get("role") == "user" and _content(m) in stream_texts)
+            if ctxvc_fork:
+                self._rec.task_steps = int(saved.get("task_steps", 0))
+                self._rec.last = copy.deepcopy(state)
+                if start != state and not backfill:
+                    self._rec._commit(start, protect, step=at.step, actor="researcher", kind="intervene",
+                                      cause={**(cause or {}), "forked_from": at.sha})
+            removed = Removed(store, branch, root / f"removed-{tag}", sandbox_dir) if recall else None
+            instrument(self._ctx, self._budget, self._rec, lambda: self._ctxvc_offset + self.n_lm_calls, removed)
+
+            opening = self._resume.replay
+
+            def replay(messages: Messages, **kw: Any) -> Messages:
+                """Upstream calls this once to get its starting message list."""
+                if start is not None:
+                    return copy.deepcopy(start)
+                out = opening(messages, **kw)
+                if recall:
+                    out[0] = {**out[0], "content": _content(out[0]) + note}
+                return out
+
+            self._resume.replay = replay
+
+        @staticmethod
+        def name() -> str:
+            return "clm-agent-ctxvc"
+
+        def _harness_state(self) -> dict:
+            """The loop state a replay needs besides the message list."""
+            b = self._budget
+            return {
+                "n_lm_calls": self._ctxvc_offset + self.n_lm_calls,
+                "ledger_index": self._ledger_index,
+                "rolled_back_cmds": list(self._rolled_back_cmds),
+                "ops_delivered": getattr(getattr(self, "cb_source", None), "n_delivered", None),
+                "budget": {
+                    "nudged": sorted(getattr(b, "_nudged", ())),
+                    "finalized": bool(getattr(b, "_finalized", False)),
+                    "consec_rollbacks": int(getattr(b, "_consec_rollbacks", 0)),
+                    "n_retry_on_limit": b.n_retry_on_limit,
+                    "n_turns_rolled_back": b.n_turns_rolled_back,
+                    "n_nudges": b.n_nudges,
+                    "tok_ratio": b.tok_ratio,
+                },
+            }
+
+        def _restore_harness(self, saved: dict, protect: int) -> None:
+            self._protect = self._ctx.protect = self._budget.protect_prefix = protect
+            self._ledger_index = saved.get("ledger_index")
+            self._rolled_back_cmds = list(saved.get("rolled_back_cmds") or [])
+            b, s = self._budget, saved.get("budget") or {}
+            b._nudged = set(s.get("nudged") or [])
+            b._finalized = bool(s.get("finalized", False))
+            b._consec_rollbacks = int(s.get("consec_rollbacks", 0))
+            b.n_retry_on_limit = int(s.get("n_retry_on_limit", 0))
+            b.n_turns_rolled_back = int(s.get("n_turns_rolled_back", 0))
+            b.n_nudges = int(s.get("n_nudges", 0))
+            b.tok_ratio = float(s.get("tok_ratio", 1.0))
+            self.max_steps = max(1, self.max_steps - int(saved.get("task_steps", 0)))
+            if self.lm_call_cap:
+                self.lm_call_cap = max(1, self.lm_call_cap - int(saved.get("n_lm_calls", 0)))
+
+        async def setup(self, environment: Any) -> None:
+            await super().setup(environment)
+            if not stream_agent:
+                await self._prepare_sandbox(environment)
+
+        async def cb_setup(self, environment: Any, **kw: Any) -> Any:
+            """ContextBench: restore after the stream file is gone, as it was when the commands first ran."""
+            source = await super().cb_setup(environment, **kw)
+            await self._prepare_sandbox(environment)
+            return source
+
+        async def _prepare_sandbox(self, environment: Any) -> None:
+            """Once the task's own setup is over: note the disk's starting point, then rebuild if forking."""
+            await _watch(self._rec, environment, scan=False)
+            if self._ctxvc_backfill:
+                await self._backfill(environment)
+            elif self._ctxvc_plan:
+                await self._restore_sandbox(environment)
+
+        def cb_initial_turns(self) -> list[str]:
+            """ContextBench: at a fork, advance the stream past the operations already in the context."""
+            if not self._ctxvc_ops:
+                return super().cb_initial_turns()
+            src = self.cb_source
+            src.first_turn(turn=0)
+            while src.n_delivered < self._ctxvc_ops:
+                n = src.n_delivered
+                src.pending("echo READY_FOR_NEXT_OP", 0)
+                if src.n_delivered == n:
+                    raise ForkError("could not advance the task stream to the fork point")
+            return []
+
+        async def _rerun(self, environment: Any, command: str, mirror: str, recorded: str | None, index: int,
+                         note: dict | None = None) -> bool:
+            """Run one recorded command against the context file it first saw. True if its output is the same.
+
+            `note` receives how long it took and, when the output differs, the start of what it printed.
+            """
+            if self._ctxvc_removed is not None:  # the removed-context copy as it stood before this command
+                await self._ctxvc_removed.sync(environment, limit=index)
+            self._ctx.host_mirror.write_text(mirror, encoding="utf-8")
+            await environment.upload_file(str(self._ctx.host_mirror), self._ctx.paths.ctx_file)
+            began = time.monotonic()
+            result = await self._ctx.execute(command, environment)
+            printed = self._ctx.format_tool_result(result)
+            same = recorded is not None and recorded.startswith(printed)
+            if note is not None:
+                note.update(output_matched=same, seconds=round(time.monotonic() - began, 1))
+                if not same:
+                    note["output"] = printed[:600]
+            return same
+
+        async def _restore_sandbox(self, environment: Any) -> None:
+            """Rebuild the sandbox's files and shell state by re-running the recorded commands."""
+            matched, differed = 0, []
+            for step, command, mirror, recorded, index in self._ctxvc_plan:
+                if await self._rerun(environment, command, mirror, recorded, index):
+                    matched += 1
+                else:
+                    differed.append(step)
+            rec = self._rec
+            if self._ctxvc_removed is not None and self._ctxvc_removed.ready and not rec.recall_dir:
+                # This arm runs without recall: the copy was there for the rebuild only.
+                await environment.exec(command=f"rm -rf {self._ctxvc_removed.sandbox_dir}", timeout_sec=30)
+            cause = {"note": "sandbox rebuilt by re-running the recorded commands",
+                     "commands": len(self._ctxvc_plan), "outputs_matched": matched,
+                     "steps_with_different_output": differed[:100]}
+            if await _watch(rec, environment) is not None:
+                now, was = rec.disk.tree().manifest, self._ctxvc_was
+                cause["files"] = len(now)
+                if was is not None:  # the original recorded its files too: are these the same ones?
+                    off = sorted(p for p in set(was) | set(now) if was.get(p) != now.get(p))
+                    cause["files_matched"] = len(set(was) | set(now)) - len(off)
+                    cause["files_different"] = ["/" + p for p in off[:100]]
+            rec._safely(lambda: rec._commit(rec.last, self._ctx.protect, step=self._ctxvc_offset, actor="harness",
+                                            kind="restore", cause=cause))
+
+        async def _backfill(self, environment: Any) -> None:
+            """Write a copy of the run in which every event carries the sandbox's files as they were then."""
+            store, history, branch = self._ctxvc_backfill
+            disk = self._rec.disk
+            plan = {index: (command, mirror, recorded) for _, command, mirror, recorded, index in self._ctxvc_plan}
+            same = 0
+            for index, ev in enumerate(history):
+                extra: dict[str, Any] = {"backfill": {"from": ev.sha}}
+                if index in plan:
+                    same += await self._rerun(environment, *plan[index], index, note=extra["backfill"])
+                    await disk.scan(environment)
+                    notes = disk.take_notes()
+                    if notes:
+                        extra["disk"] = notes
+                store.copy_event(ev, branch, disk=disk.tree(), extra=extra)
+            log.warning("ctxvc: wrote %s: %d events, %d commands re-run, %d with the recorded output",
+                        branch, len(history), len(plan), same)
+
+        async def _query_with_retry(self, model: str, messages: Messages) -> Any:
+            self._rec.before_call(messages, self._ctx.protect, self._ctxvc_offset + self.n_lm_calls)
+            response = await super()._query_with_retry(model, messages)
+            try:
+                self._rec.after_call(response.choices[0].message.model_dump())
+            except Exception:  # the loop extracts the same message itself; this copy is only for the record
+                pass
+            return response
+
+        def _snap(self, messages: Messages, kind: str) -> None:
+            if kind == "final" and not self._ctxvc_backfill:
+                self._rec.finish(messages, self._ctx.protect, self._ctxvc_offset + self.n_lm_calls)
+            return super()._snap(messages, kind)
+
+    return VersionedClmAgent
+
+
+def __getattr__(name: str) -> Any:
+    # Resolved lazily so this module imports without Harbor (or ContextBench) installed.
+    if name == "VersionedClmAgent":
+        from clm_harness.clm_agent.harness import ClmAgent as base
+    elif name == "VersionedClmStream":  # the reference agent on ContextBench tasks
+        from clm_contextbench import ClmStream as base
+    else:
+        raise AttributeError(name)
+    cls = versioned(base)
+    cls.__name__ = cls.__qualname__ = name
+    globals()[name] = cls
+    return cls
