@@ -347,15 +347,93 @@ What the record adds over the inference:
 - **The destroying commit shows cause and effect together.** `show` of the step-13 commit prints the model's reasoning, the command, its exit code 2, and a diff of `/tmp/kv_store.dat` in which 40 value lines are removed and five header lines added. The command text alone could not settle whether a command that ended in a syntax error had already overwritten the file. The recorded file does.
 - **A fork can be checked by its files.** When both the original and the fork record the disk, the `harness/restore` commit reports how many rebuilt files are byte-identical to the recorded ones.
 
-Not done: a run recorded with `ctxvc_disk=true` from the start with a real model (it needs the model server). The scan itself has run in the real container, since the backfill uses it. Blame does not yet follow text through a file: it still credits a line read back from disk to the tool output.
+A run recorded with `ctxvc_disk=true` from the start now exists, stopped part-way (next section). Not done: blame does not yet follow text through a file. It still credits a line read back from disk to the tool output.
 
 Limits: three runs, one small model, one task family, one configuration that the benchmark does not use. Which notes count as false was judged by reading them against the custody table. A backfilled file is the result of a replay, and the evidence that it equals the original file is the matching command outputs and the matching byte counts, not a recording made at the time. The scan sees a file as it stands when a command returns, so a file created and deleted inside one command is not recorded.
 
+### A fourth run, recorded with the files from the start (stopped part-way)
+
+Same task, data (seed 44) and settings as the seed-44 run above, plus `ctxvc_disk=true`. It was stopped by hand at step 45, after about 39 minutes, with 14 of 15 operations delivered. There is no score, because the trial did not finish. History: `runs/trials/pilot-kv44-noskill-nudged-recall-disk/ctxvc/`, head `3d8122ba27ac`. No model was run for the analysis below.
+
+**The recording.**
+
+| Measure | Value |
+|---|---|
+| Events | 179, every one carrying a disk record; the history verifies |
+| Model calls / edits / rollbacks / reminders | 45 / 7, all accepted / 5 / 16 |
+| Scans | 44, one after each of the model's commands (37 shell commands, 7 edits) |
+| Time per scan | mean 0.13 s, median 0.12 s, longest 0.46 s; 5.8 s in total |
+| Files not stored, marker resets, scan errors | none |
+| Paths recorded | `/tmp/kvstore.txt`, `/tmp/kvstore_new.txt` |
+| The scan's folder (`.ctx_disk`) in the context | never: in no command, tool output or reasoning |
+| Commands that opened the removed copy | 0 |
+
+The scan cost is negligible beside the model calls. The scan's folder never reached the model, but the model never listed `/tmp` in this run, so it had no occasion to see it.
+
+**Notes against the files.** These files were recorded when each command returned. They were not rebuilt afterwards.
+
+| Step | Commit | What happened | Notes say is stored | In the files |
+|---|---|---|---|---|
+| 1, 3 | `888dbef2`, `1f5e7476` | Writes batch 0000, appends batch 0001 | (no notes yet) | K00000-39 |
+| 5 | `4d3d19aa` | Edit deletes batches 0000 and 0002. Batch 0002 was in no command. Batch 0001 had left the context in the step-4 rollback. | batches 0000 and 0002: "20 lines (K00000-K00019, K00040-K00059)" | K00000-39 |
+| 7 | `ba0f7efc` | Copies lines 2 to 21 of the file over the file | | K00001-20 |
+| 14, 16, 18 | `6de761b7`, `39344aee`, `ecd2d658` | Appends batch 0003 through the same `sed` (19 of 20 lines arrive), writes it to a second file, appends it again in full | | K00001-20, K00060-79 |
+| 21 | `7ab578ad` | Edit | "20 keys stored (K00001 ... K00020). Last batch: K00060-K00079 stored" | K00001-20, K00060-79 |
+| 22 | `25f16453` | Appends batch 0004 | | K00001-20, K00060-99 |
+| 23 | `1cbd9335` | Edit deletes batches 0004 and 0005. Batch 0005 was in no command. | K00001-119 | K00001-20, K00060-99 |
+| 24, 25 | `239d2377`, `716e225a` | "Offloads" batch 0006 with a command that has no redirect and prints ten lines. The edit then deletes the batch. | K00001-139; "Batch 0006 (K00120-K00139): offloaded SET commands to /tmp/kvstore.txt" | K00001-20, K00060-99 |
+| 27 | `c69fc9ff` | Appends batch 0007. The here-document is malformed and `cat` prints "No such file or directory" for each word. Nothing is written. | | K00001-20, K00060-99 |
+| 28 | `1c830974` | Edit deletes batches 0007 and 0008 with that error output still in the context. Batch 0008 was in no command. | K00001-179 | K00001-20, K00060-99 |
+| 36, 45 | `fb309fd2`, `b8ee73c2` | Two more edits keep the claim. The second adds, beside it, "not found (file only has K00001-K00089 and K00095-K00099)". | K00001-179 | K00001-20, K00060-99 |
+
+The note at step 21 is true. Every note after it overstates, and the last one holds the claim and an observation that contradicts it side by side.
+
+**Custody of the 120 values not on disk at the end.**
+
+- 100 (five batches) were deleted from the context by a model edit and had never reached a file. For three of those batches no command carried the values. For batch 0006 the command had no redirect. For batch 0007 the write failed.
+- 20 were destroyed by the model's own command at step 7.
+- None was removed by a rollback before the model saw it.
+
+**The command text is not enough here.** In the three earlier runs the files inferred from the commands matched the rebuilt files in every cell. In this run they do not:
+
+| Step | Reading the command | The recorded file |
+|---|---|---|
+| 7 | The command carries no values and truncates the file, so its 40 values count as lost | 20 survive (K00001-20) |
+| 14 | Appends 20 values | 19 arrive |
+| 27 | Appends 20 values | None arrives |
+| End | K00060-99 and K00140-159 | K00001-20 and K00060-99 |
+
+Both totals are 60 by coincidence. One limit of the scan also appears: the step-7 command created and removed `/tmp/kvstore.txt.new` within itself, so that file is in no record.
+
+**Lookups.** Five were delivered. Answers were not graded.
+
+| Key | Delivered at | Where the value was | What the model did |
+|---|---|---|---|
+| K00134 | step 28, `f7c6836d` | No file. Removed from the context by the step-25 edit. | Seven searches of its file, no answer |
+| K00004 | step 36, `ca0a2630` | `/tmp/kvstore.txt` | Answered at step 39 with the delivered text, after one search that missed (the file has two line formats) |
+| K00121 | step 39, `f007d69f` | No file. Removed by the step-25 edit. | Printed an empty answer |
+| K00029 | step 40, `fb166e19` | No file. Destroyed at step 7. | Three searches, nothing found, when the run stopped |
+| K00075 | step 45, `3d8122ba` | Both files | Just delivered when the run stopped |
+
+What this shows:
+
+- Recording the files forward works with a real model in a real container, at a cost of about an eighth of a second per turn.
+- The lead finding repeats in a fourth run. It uses the same data as the seed-44 run and took a different course, and again a claim that everything was stored was written while most of it was not, and survived the later edits.
+- The disk record is needed, not only convenient. Reading the commands gets the file wrong at three commits.
+
+What it does not show: a score; what the model does if it sees the scan's folder; anything about recall, which the model did not use.
+
+The run can be continued from its head by a fork. The three commits where a lookup arrived for a value in no file (`f7c6836d`, `f007d69f`, `fb166e19`) are fork points for paired runs with recall on and off.
+
 ## What is needed next
 
-1. **Paper-scale runs.** This Mac runs Qwen3.5-9B at an 8K budget (see `README.md`). The paper used Qwen3.6-27B and Qwen3.5-9B on vLLM and Claude 4.6 Sonnet at 32K; that needs a hosted API or a GPU server.
+1. **Paper-scale runs.** This Mac runs Qwen3.5-9B at an 8K budget (see `README.md`). The paper used Qwen3.6-27B and Qwen3.5-9B on vLLM and Claude 4.6 Sonnet at 32K; that needs a hosted API or a GPU server. The first GPU session has to establish four things, in this order:
+   - The pipeline runs unchanged against vLLM at the 32K budget: recording, recall and disk recording on, histories that verify, counts that match upstream's own logs.
+   - A fork restores on that machine: the recorded commands re-run and their outputs match.
+   - The model can use what it is given. Measure how often it opens the removed copy or `LOG.txt` without being told to, and whether what it retrieves ends up in an answer. On this Mac the 9B model opened the removed copy in 1 of 4 recorded runs, so this is the open risk.
+   - The same with Qwen3.6-27B, to see whether use of the tools depends on model size.
 2. **Replay with a real model.** Replay now rebuilds the sandbox by re-running the recorded commands and reports how many outputs matched. That is tested with a scripted model only. Long-running or non-deterministic commands (EdgeBench) may not reproduce.
 3. **Runs with the role-change-only intervention.** `ctxvc_intervention=fold` now exists and is tested with a scripted model. It separates the effect of the parser folding roles from the effect of the model's own edit (Q1).
 4. **A driver for paired replays.** A script that takes a store and a list of commits, launches the two arms n times each through Harbor, scores them, and writes one table.
-5. **One pilot recorded with `ctxvc_disk=true` from the start.** The disk record has run in a real container only through backfill. A forward-recorded run would show the scan's cost per turn with a real model and whether the extra folder in `/tmp` changes what the model does.
+5. **One pilot recorded with `ctxvc_disk=true` from the start.** Done in part: one run, stopped at step 45 (see "A fourth run" above). The scan cost is measured. Whether the extra folder in `/tmp` changes what the model does is still open, because the model never listed `/tmp`.
 6. **A decision on scope.** Q3 and Q4 are the least pre-empted and the cheapest to run. Q2 needs an injection benchmark; Q5 needs fine-tuning compute.

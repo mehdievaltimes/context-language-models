@@ -168,7 +168,8 @@ Limits: a command whose effect depends on time, randomness or the network may no
 - **Run with a real model in a real container:** four ContextBench trials with Qwen3.5-9B under Harbor and Docker (see `PAPER_PLAN.md`, pilot results). Recording and the removed-context copy worked; all four histories verify with no recording gaps.
 - **Replay with a real model:** run once (see `PAPER_PLAN.md`, first fork of a real run). The sandbox restore re-ran 39 commands; every command that changed a file reproduced its output, and the 8 that differed were listings and searches.
 - **Disk record, in a real container:** run through backfill on the three recorded key-value pilots (see `PAPER_PLAN.md`, "The files are now in the record"). 105 commands were re-run with no model; 91 printed what the original run recorded, and the 14 that differed were listings and searches. The rebuilt file sizes match the sizes the model itself printed during the original runs.
-- **Not yet run with a real model:** recording with `ctxvc_disk=true` from the start of a run, the `revert`, `fold` and `drop` interventions, and anything through a hosted API.
+- **Recording with `ctxvc_disk=true` from the start of a run:** one run with a real model, stopped part-way at step 45. 44 scans, 0.13 s each on average, no scan errors (`PAPER_PLAN.md`, "A fourth run").
+- **Not yet run with a real model:** the `revert`, `fold` and `drop` interventions, and anything through a hosted API or a GPU server.
 
 Harbor's path documentation says a trial's `agent/`, `verifier/` and `artifacts/` folders are mounted into the container. Upstream writes its snapshots to `agent/`, so the model's shell can reach them. The store defaults to a sibling `ctxvc/` folder, which is not one of the three. I have not confirmed this in a running container.
 
