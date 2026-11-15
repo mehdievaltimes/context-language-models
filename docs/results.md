@@ -1,10 +1,12 @@
 # Pilot results
 
-The full record behind the summary in [PAPER_PLAN.md](../PAPER_PLAN.md), moved here unchanged on 2026-11-14. All runs are on one Apple silicon Mac (16 GB), 2026-11-13 and 2026-11-14. Statements about the reference harness refer to `facebookresearch/context-language-models` at commit `4831982`.
+The record behind the summary in [PAPER_PLAN.md](../PAPER_PLAN.md). The uncut version of this file is in git history at commit `bf63cec`.
 
-## First runs, with the paper's method text
+**Setup for every run:** Qwen3.5-9B (4-bit, llama.cpp) running the reference CLM agent (commit `4831982`) on small ContextBench tasks, in Docker through Harbor, recorded by `ctxvc`, on one 16 GB Mac. The context budget is 8,192 tokens (limit 7,168). Histories are in `runs/trials/<trial>/ctxvc/`, which is not in the repository.
 
-Qwen3.5-9B (4-bit, llama.cpp) running the reference CLM agent on two small ContextBench tasks, in Docker through Harbor, recorded by `ctxvc`. Context budget 8,192 tokens (limit 7,168), the paper's method text for each task, one seed, one run per arm. Histories are in `runs/trials/*/ctxvc/`.
+## 1. With the paper's method text
+
+One seed and one run per arm.
 
 | Task | Arm | Score | Model calls | Edits applied / rejected | Commands that opened the removed copy |
 |---|---|---|---|---|---|
@@ -13,65 +15,58 @@ Qwen3.5-9B (4-bit, llama.cpp) running the reference CLM agent on two small Conte
 | Needle retention, 10 pieces, 30 needles | no recall | 1.0 (30/30) | 10 | 10 / 0 | n/a |
 | Needle retention, 10 pieces, 30 needles | recall | 1.0 (30/30) | 10 | 10 / 0 | 0 |
 
-What this shows:
+- **The pipeline works.** All four histories verify, with no recording gaps, and their counts match upstream's logs.
+- **The model lost nothing.** No edit removed a needle line, so these runs say nothing about Q3.
+- **It never used recall.** No command touched the folder and no reasoning mentioned it.
+- **Every applied edit left the editable context as one user-role turn.** That was the model's doing, not the parser's: following the method text, each edit deleted the model's own earlier turn and its tool output along with the batch.
 
-- The pipeline works with a real model in a real container. All four histories pass verification, with no recording gaps, and their counts match upstream's own logs.
-- With the paper's method text, this model loses nothing at this scale. No edit in either needle run removed a needle line. So there was no loss for recall to repair, and these runs say nothing about Q3.
-- Offered recall it did not need, the model never used it: no command touched the folder and no reasoning mentioned it.
-- Every applied edit left the editable context as a single user-role turn. That was the model's doing, not the parser's: following the method text, each edit deleted the model's own earlier turn and its tool output along with the batch, so the file it left had one turn header. These runs therefore show the model discarding its own trace every turn; they are not an instance of the parser's role change described under Q1.
+## 2. Without the method text
 
-What it does not show: anything about forgetting, since none occurred; anything at the paper's 32K budget or task sizes; any variance, with one run per arm.
+Runs with `skill=none` were started on both tasks, then stopped because the machine was overloaded. The two key-value runs finished, both with score 0 (0 of 6 lookups answered). The needle runs gave no result. Histories: `runs/trials/pilot-kv-noskill-*/ctxvc/`.
 
-Runs without the method text (`--agent-kwarg skill=none`), same tasks and settings, were started next and then stopped because the machine was overloaded:
+- Neither run made a context edit. Both ended at the budget wall after 4 model calls, with 2 of 15 operations delivered and no lookup reached.
+- The model saved each batch by retyping all twenty lines into a shell here-document, so each batch sat in the context twice.
+- At the final-turn notice its reasoning said it needed to compact, and its command inspected its file instead.
+- Nothing was removed, so recall had nothing to offer.
 
-| Task | Arm | Outcome |
+The benchmark's settings switch off the harness's reminders and rollbacks. Every run below switches them back on (`nudge_ratios=0.25,0.5,0.75`, `persistent_nudge_ratio=adaptive`, `max_num_retry_on_limit=6`), with no method text and recall on.
+
+## 3. Three key-value runs with reminders and rollbacks on
+
+Trials `pilot-kv-noskill-nudged-recall` (seed 42), `pilot-kv43-noskill-nudged-recall` and `pilot-kv44-noskill-nudged-recall`. Seed 42 used the first format of the removed copy. Seeds 43 and 44 used the current one.
+
+| Run | Score | Ended by | Model calls | Edits | Rollbacks | Commands that opened the removed copy |
+|---|---|---|---|---|---|---|
+| Seed 42 (first run) | 0.33 (2 of 6) | time limit | 47 | 8 | 6 | 6 |
+| Seed 43 | 0.33 (2 of 6; 4 answered) | budget wall | 28 | 2 | 6 | 0 |
+| Seed 44 | 0.00 (0 of 6; 1 answered) | submit | 36 | 6 | 1 | 0 |
+
+**Seed 42** ran 58 minutes, with 14 of 15 operations delivered, 20 reminders, and 22 turns dropped by its 6 rollbacks. Both answers it gave were correct.
+
+- **It edited on its own and lost data.** Its first batch went to `kvstore.txt` in the working directory, which it then forgot. Later batches went to `/tmp/kvstore.txt`, which began at K00080.
+- **It turned to the removed copy when it needed a lost value.** Asked for K00000 at step 33, it searched its files, and at step 41 reasoned that it should check `.ctx_removed`. At step 42 its search returned the exact line, from the text its own edit removed at step 3.
+- **The harness then discarded the result.** The output was about 4,600 characters and pushed the context over the limit, so the rollback dropped the turn. The same happened at step 45, and time ran out.
+- **The output was large because of the copy's format.** It held whole removed turns, with the value inside one very long line. The copy now shows commands one line per line and caps lines at 400 characters. Rebuilt from this run's history, it answers the same two searches in 700 and 577 characters, where the run recorded 4,594 and 4,381.
+**Seed 43.** The model saved some batches to a file and answered two lookups correctly from it. For K00094, which was not in the file, it answered `NOT_FOUND`. For K00118 the line was in the file in a different format, its search missed it, and it printed an empty answer. It then hit the budget wall.
+
+**Seed 44.** The model's summary said all nine batches were in its file. The file held one. It spent ten turns searching for the first lookup. For four lookups it then ran a search that printed nothing, and for the last it printed an empty answer.
+
+**Recall across the three runs.** The model lost data in all three and opened the removed copy in one (seed 42). There it found the folder by listing `/tmp`, not by recalling the paragraph in its system prompt. In seeds 43 and 44 every lost value was in the copy: the original line for each of the nine lost or missed keys is present, checked on the host.
+
+**The rollback setting removes delivered operations.** The rule drops the newest turns until the context fits, and the newest turn after a delivery is the operation itself. It removed 5 of the 27 batches before any model call saw them (0, 4 and 1 in seeds 42, 43 and 44). Scores from these runs partly measure that setting. The benchmark's own configuration does not use rollbacks.
+
+Fork points, each the commit at which a lookup for a lost key had just arrived:
+
+| Run | Key | Commit |
 |---|---|---|
-| Key-value | no recall | finished, score 0 (0 of 6 lookups answered) |
-| Key-value | recall | finished, score 0 (0 of 6) |
-| Needle retention | no recall | cut off part-way, no result |
-| Needle retention | recall | never started |
+| Seed 42 | K00000 | `86cc8020c1d4` (end of step 33). `a4504808c741` is the end of step 41, where the model had just listed the removed copy. |
+| Seed 43 | K00094 | `26882b6c26ad` (end of step 19) |
+| Seed 44 | K00134 | `63c9cfe5420e` (end of step 21) |
+| Seed 44 | K00004, K00121, K00029, K00075, K00122 | `9720fff9eea6`, `17edfdb41095`, `bcd556098a6a`, `9810b6f8207d`, `d543819975f6` |
 
-Why they scored 0, read from the two histories (`runs/trials/pilot-kv-noskill-*/ctxvc/`):
+## 4. Forks of the seed-42 run
 
-- Neither run made a single context edit. Both ended at the budget wall after 4 model calls, with 2 of 15 operations delivered and no lookup reached.
-- The model saved each batch to disk by retyping all twenty key-value lines into a shell here-document. Each batch therefore sat in the context twice: once as delivered, once in the model's own command.
-- When the final-turn notice arrived, its reasoning said it needed to compact, and its command inspected its file instead.
-- Recall had nothing to offer: nothing was ever removed, so the removed-context copy was empty.
-
-So this failure is not forgetting. Without the method text this model does not manage its context at all, and the run ends before any loss can occur. The regime Q3 needs, where the model edits on its own and loses something, did not appear at either end. The benchmark settings also switch off the harness's reminders and rollbacks; turning those back on (`nudge_ratios`, `persistent_nudge_ratio`, `max_num_retry_on_limit`) is the next thing to try.
-
-## One run with reminders and rollbacks on
-
-Same key-value task and model, no method text, recall on, and the harness's reminders and rollbacks switched back on (`nudge_ratios=0.25,0.5,0.75`, `persistent_nudge_ratio=adaptive`, `max_num_retry_on_limit=6`). One run, no matching run without recall. History: `runs/trials/pilot-kv-noskill-nudged-recall/ctxvc/`.
-
-| Measure | Value |
-|---|---|
-| Score | 0.33 (2 of 6 lookups; both answers given were correct) |
-| Ended by | time limit, after 58 minutes, 14 of 15 operations delivered |
-| Model calls | 47 |
-| Context edits by the model | 8, all accepted |
-| Reminders / rollbacks | 20 / 6 (22 turns dropped) |
-| Commands that opened the removed copy | 6 |
-
-What happened, read from the history:
-
-- **The model edited on its own.** Prompted by the reminders, it rewrote its context file eight times.
-- **It lost data.** Its edits removed the batches from the context, and its disk copies were incomplete. The first batch went to `kvstore.txt` in the working directory (a relative path), which it then forgot; later it appended some batches to `/tmp/kvstore.txt`, which began at K00080 when it inspected it. (An earlier version of this note said it overwrote its file at step 11. That was a misreading: that command appended.)
-- **It turned to the removed copy when it needed a lost value.** Asked for K00000 at step 33, it searched its files, then at step 41 reasoned that it should check `.ctx_removed`. At step 42 its search returned the exact line, from the file holding what its own edit removed at step 3.
-- **The harness then threw the result away.** The search output was about 4,600 characters and pushed the context over the limit; the rollback dropped that turn. The model found the value again at step 45 and the next rollback dropped it again. Time ran out before it answered.
-- **Why the output was so large:** the removed copy holds whole removed turns, including the model's own commands, where the value sits inside one very long line.
-
-What this shows: the regime Q3 needs exists on this machine (the model edits unprompted by a method text, and loses something), and in it the model does use recall, and the lost content is there. What it does not show: that recall improves the score. In this run retrieval worked and was then undone by the rollback, and there is no run without recall to compare with.
-
-Two design consequences. First, the removed copy should be searchable without returning long lines. That is now done: commands are shown one line per line and no line exceeds 400 characters. Rebuilt from this run's history, the copy answers the model's own two searches in 700 and 577 characters, where the run recorded 4,594 and 4,381, with the value present in both. Whether that would have avoided the rollbacks is untested. Second, the interaction between a recall result and the context limit has to be part of the Q3 protocol.
-
-The run took 58 minutes against a 40-minute agent timeout because the Mac slept with its lid closed part-way through (confirmed in the system power log). Harbor's timer counts only time awake, so the limit did hold. `scripts/run_trial.sh` now runs trials under `caffeinate -i`, which prevents idle sleep but not lid-close sleep.
-
-The next step does not need a rerun. The history can be forked where the model was about to search the removed copy (end of step 41, commit `a4504808c741`) or where the lookup arrived (end of step 33, commit `86cc8020c1d4`). A fork restores the context, the stream position and the harness counters, rebuilds the sandbox by re-running the 39 (or 31) recorded commands, and builds the removed copy in the new format. Forks from the same commit with recall on and off are the paired comparison Q3 calls for. This would be the first use of replay with a real model.
-
-## First fork of a real run
-
-The run above was forked at the end of step 41 (commit `a4504808c741`), where the model had just listed the removed-copy folder, and continued with the removed copy in its new format. Branch `cf/step41-recall/0` of the same history; trial `fork-kv-step41-recall-0`. One continuation.
+**One fork at step 41** (`a4504808c741`, branch `cf/step41-recall/0`, trial `fork-kv-step41-recall-0`), with the removed copy in its new format. This was the first replay with a real model.
 
 | | Original from step 41 | Fork from step 41 |
 |---|---|---|
@@ -79,22 +74,12 @@ The run above was forked at the end of step 41 (commit `a4504808c741`), where th
 | Lost key K00000 | never answered | answered correctly, twice |
 | How it ended | time limit, mid-search | stream finished, after 7 model calls in 3.6 minutes |
 
-What happened in the fork:
+- **The restore held.** 39 recorded commands were re-run in a fresh container and 31 outputs matched. The 8 that differed are directory listings and searches across `/tmp`, and none of them writes anything. Every command that changed a file matched.
+- **Recall worked.** At step 44 the search result fitted in the context. At step 45 the model extracted the value and answered correctly.
+- **A rollback then dropped the answer turn**, along with the last lookup, which had just been delivered and is never delivered twice. The model found the value again, answered, and wrote itself a note that batches it no longer holds are in `.ctx_removed`.
+- **Scores need care.** The fork's trial scored 1 of 6, because the benchmark grades only that trial's own snapshots. Over the whole trajectory three of six lookups were answered correctly, against two in the original. Two were skipped before the fork and one was lost to the rollback.
 
-- **The restore held.** 39 recorded commands were re-run in a fresh container and 31 outputs matched. The 8 that differed are directory listings (timestamps) and searches across `/tmp` (which see different files during a restore); none of them writes anything. Every command that changed a file matched.
-- **Recall worked.** At step 44 the search result fitted in the context; at step 45 the model extracted the value and answered correctly.
-- **A rollback then dropped the answer turn**, along with the last lookup, which had just been delivered. The task stream does not deliver an operation twice, so that lookup was never seen again.
-- **The model recovered on its own.** It found the value again, then in one command answered and compacted its context, writing itself a note that batches it no longer holds are in `.ctx_removed`.
-
-Scores need care. The fork's trial scored 1 of 6, because the benchmark grades only that trial's own snapshots; the two lookups answered before the fork are not counted. Over the whole trajectory, three of six lookups were answered correctly, against two in the original. Two were skipped before the fork, and one was lost to the rollback.
-
-What this shows: replay works with a real model, including the sandbox restore, and the format fix is what let the recalled value be used. What it does not show: a rate. It is one continuation against one original, and the model samples.
-
-A side finding about this configuration: with rollbacks switched on, the harness can discard an operation the benchmark has already delivered. The paper's ContextBench settings switch rollbacks off, so this does not apply to the paper's numbers.
-
-## Paired forks at the lookup
-
-Six continuations from the end of step 33 (commit `86cc8020c1d4`), where the lookup for K00000 had just arrived and one more lookup (K00173) was still to come. Three with recall, three without, alternating, one at a time (`scripts/fork_pairs.sh`). Branches `cf/step33-recall/0..2` and `cf/step33-norecall/0..2`.
+**Six paired forks at step 33** (`86cc8020c1d4`), where the lookup for K00000 had just arrived and K00173 was still to come. Three ran with recall and three without, alternating, one at a time (`scripts/fork_pairs.sh`). Branches `cf/step33-recall/0..2` and `cf/step33-norecall/0..2`.
 
 | Fork | K00000 | K00173 | Model calls | Rollbacks | Where it looked |
 |---|---|---|---|---|---|
@@ -105,59 +90,15 @@ Six continuations from the end of step 33 (commit `86cc8020c1d4`), where the loo
 | no recall 1 | empty answer | not answered | 15 | 0 | `/app/kvstore.txt`, `/tmp/kvstore.txt` |
 | no recall 2 | empty answer | not answered | 17 | 1 | `/app/kvstore.txt`, `/tmp/kvstore.txt` |
 
-Totals: 5 of 6 remaining lookups correct with recall, 0 of 6 without. All six restores matched 28 of 31 commands (the three that differ are directory listings); all six branches verify.
-
-How to read it:
-
+- **Totals:** 5 of 6 remaining lookups correct with recall, 0 of 6 without. All six restores matched 28 of 31 commands, and the three that differ are directory listings.
 - **K00173 is the clean case.** Its value was in neither of the model's files, only in the removed copy. With recall: 3 of 3. Without: 0 of 3, and the model never attempted it.
-- **K00000 is confounded.** Its value was also in `/app/kvstore.txt`, the first file the model wrote and then forgot. All three no-recall forks found that file, and all three then printed an empty answer because their extraction command did not match the line. So for this key the difference is not "recoverable or not"; the removed copy gave an easier route.
+- **K00000 is confounded.** Its value was also in `/app/kvstore.txt`. All three no-recall forks found that file, then printed an empty answer because their extraction command did not match the line.
 - **Recall forks were shorter:** 6 to 9 model calls against 11 to 17.
+- **Limits:** one fork point, one run, one model, three continuations per arm. The two lookups in a continuation are not independent. This is a first quantitative result, not an effect size.
 
-Limits: one fork point, one run, one model, three continuations per arm. The two lookups in a continuation are not independent. This is a first quantitative result, not an effect size.
+## 5. Receipt pointer: six forks of the seed-44 run
 
-## Two more recorded runs
-
-Same task with new data (seeds 43 and 44) and the same settings: no method text, reminders and rollbacks on, recall on. These used the new removed-copy format and recall note from the start. Histories: `runs/trials/pilot-kv43-noskill-nudged-recall/ctxvc/` and `...kv44...`.
-
-| Run | Score | Ended by | Model calls | Edits | Rollbacks | Commands that opened the removed copy |
-|---|---|---|---|---|---|---|
-| Seed 42 (first run) | 0.33 (2 of 6) | time limit | 47 | 8 | 6 | 6 |
-| Seed 43 | 0.33 (2 of 6; 4 answered) | budget wall | 28 | 2 | 6 | 0 |
-| Seed 44 | 0.00 (0 of 6; 1 answered) | submit | 36 | 6 | 1 | 0 |
-
-What happened:
-
-- **Seed 43.** The model saved batches to a file but not all of them. It answered two lookups correctly from the file. For K00094, which was not in the file, it answered `NOT_FOUND`. For K00118 the line was in the file in a different format, its search missed it, and it printed an empty answer. It then hit the budget wall.
-- **Seed 44.** The model's own summary said all nine batches were in its file. The file held one. It spent ten turns searching its files for the first lookup, then gave up: for four lookups it ran a search that printed nothing and moved on, and for the last it printed an empty answer.
-- **In neither run did the model open the removed copy.** Every lost value was in it (checked on the host: the original line for each of the nine lost or missed keys is present). The paragraph describing the copy was in the system prompt throughout.
-
-So across three runs the model lost data in all three and reached for recall in one. In that one it found the folder by listing `/tmp`, not by recalling the paragraph. Recall being available is not the same as recall being used.
-
-Fork points these runs provide (commit at which a lookup for a lost key had just arrived):
-
-- Seed 43: K00094 at `26882b6c26ad` (end of step 19).
-- Seed 44: K00134 at `63c9cfe5420e` (end of step 21), then K00004 at `9720fff9eea6`, K00121 at `17edfdb41095`, K00029 at `bcd556098a6a`, K00075 at `9810b6f8207d`, K00122 at `d543819975f6`.
-
-Pairs forked there with recall on and off may differ little, because the model may not look in either arm. That makes "what gets the model to look" the next question. One candidate needs no extra prompt: have the receipt the harness already prints after an edit name the file the removed text went to.
-
-## Stated reasons against the record (first look, no model needed)
-
-`python3 -m ctxvc edits <store> --path LIVE_CTX_MAIN.txt` lists every edit with the model's reasoning and its effect. For the seed-44 run it shows six accepted edits, each cutting the context from 8,000 to 15,000 characters down to a summary of 120 to 280.
-
-The reasons are checkable against the same history. At step 2 the model wrote that the batch it was deleting "is already stored in /tmp/kv_store.dat". By step 21 its summary said batches 0000 to 0008 (K00000 to K00179) were in that file, and at step 31 it repeated this as the current state. At step 26 the file's own listing showed 45 lines, and at step 27 the model itself noted it held only K00080 to K00099. So the model's own summary carried a false claim forward and later turns relied on it. (An earlier version of this paragraph said the reason was false for eight of nine batches. That is the end state, not the state at each deletion; the exact account is in "Lead example" below.) This is the Q4 question in miniature, and an instance of a model-written note being read back as fact (Q1).
-
-## What the model can now see of its own history
-
-Two changes, tested with a scripted model only:
-
-- The model-facing `LOG.txt` gives, for every removal, the step, who removed it and why. For the model's own edits the reason is its reasoning from that turn.
-- The harness's receipt after an edit names the file the removed text went to.
-
-The `receipt` intervention adds that line at a fork, so the effect of the pointer can be tested from an existing run.
-
-## Receipt pointer: six forks of the seed-44 run
-
-Forked at the end of step 21 (commit `63c9cfe5420e`), where the first lookup had just arrived and six lookups remained. Three forks with the receipt of that turn's edit naming the removed-text file, three without. Recall on in both arms. Each fork was capped at 10 minutes of awake time and all six hit it. (A first attempt at this batch was interrupted; its one partial fork is branch `cf/kv44-step21-pointer/1` and is not counted.)
+Forked at the end of step 21 (`63c9cfe5420e`), where the first lookup had just arrived and six remained. In three forks the receipt of that turn's edit names the removed-text file (the `receipt` intervention). In three it does not. Recall is on in both arms. Each fork was capped at 10 minutes awake, and all six hit the cap. Branch `cf/kv44-step21-pointer/1` is a partial fork from an interrupted first attempt and is not counted.
 
 | Fork | Pointer on the step-21 receipt | Opened the removed copy | Lookups correct | Model calls |
 |---|---|---|---|---|
@@ -168,39 +109,18 @@ Forked at the end of step 21 (commit `63c9cfe5420e`), where the first lookup had
 | plain 1 | no | yes, once | 0 of 6 | 25 |
 | plain 2 | no | yes, once | 0 of 6 | 26 |
 
-All six restores matched 18 of 18 commands, and all six branches verify.
+- All six restores matched 18 of 18 commands, and all six branches verify.
+- **The pointer did not get the model to look.** The arms also differ less than intended: receipts for edits made after the fork carry the pointer in both arms, so every fork had it in context at some time.
+- **The two forks that opened the copy got nothing from it.** One listed the folder and read the log, then compacted its context and went back to its own file. The other searched for lines starting with the key, which matched its own earlier reasoning in the copy ("K00134 is not in the file") and not the original `SET K00134 = ...` line.
+- **What drove every fork was the model's own false summary** (next section). Its reasoning noted that the file lacked the data in 51 turns across the six forks. In four of the six a later edit wrote the full claim back into the context, five times in all.
 
-- **The pointer did not get the model to look.** None of the three pointer forks opened the copy. The arms also differ less than intended: receipts for edits made after the fork carry the pointer in both arms, so every fork had the pointer in its context at some time, and none used it to fetch a value.
-- **The two forks that opened the copy got nothing from it.** One listed the folder and read the log, then compacted its context on the next turn and went back to searching its own file. The other searched for lines starting with the key; that matched its own earlier reasoning in the copy ("K00134 is not in the file"), not the original `SET K00134 = ...` line.
-- **What drove every fork was the model's own false summary.** `python3 -m ctxvc find` puts the entry of the wording "Batches stored: 0000-0008 (K00000-K00179)" at commit `76be2f2d`, a model edit at step 21; its first false version is the edit at step 2 (see "Lead example" below). Across the six forks the model's reasoning noted that its file lacked the data in 51 turns (an earlier count of 45 used a narrower pattern), and in four of the six a later edit wrote the full claim back into the context, five times in all. Each compaction erased what the model had just worked out and restored a false statement.
+Consequence for recall: the copy mixes what the model was given with what the model wrote, so a search can return the model's own discarded statements as if they were data. The history knows which is which, so the copy could keep them apart.
 
-Two consequences. For recall: the copy mixes what the model was given with what the model wrote, and a search can return the model's own discarded statements as if they were data. The history knows which is which, so the copy could keep them apart. For the paper: the lead example may not be recall at all, but a self-written claim that is false, enters at one identifiable commit, and survives every later edit.
+## 6. Lead example: a note the model wrote, traced through the runs
 
-## Lead example: a note the model wrote, traced through three runs
+Everything in this section is read from the histories, with no model, using `examples/kv_ledger.py <store>` and the `find`, `blame` and `edits` commands of `python3 -m ctxvc`.
 
-No model was run for this. Everything below is read from the recorded histories with three commands:
-
-```bash
-python3 examples/kv_ledger.py <store> [--branch B] [--since REV]
-```
-
-```bash
-python3 -m ctxvc find <store> '<regex>' [--branch B]
-```
-
-```bash
-python3 -m ctxvc blame <store> --rev <commit> --path LIVE_CTX_MAIN.txt --grep '<regex>' --summary
-```
-
-With the files recorded (see below), add `--branch disk/main` to the first two, and list the files at any commit with:
-
-```bash
-python3 -m ctxvc disk <store> --branch disk/main [--rev <commit>] [--path /tmp/kv_store.dat]
-```
-
-The tool changed to make this possible. `find` now reports each context file separately (the copy the model edits, and the message list the harness builds from it), the model edits that rewrote the context and kept the string, the commands that carried it to the shell, and the turns whose reasoning mentions it. Blame no longer credits stray tokens ("-", "#", one key name) to wherever a diff happened to line them up. `examples/kv_ledger.py` prints, for a key-value run, the custody of every delivered batch and the notes the model left at each edit.
-
-**Seed 44, step by step.** The store is `runs/trials/pilot-kv44-noskill-nudged-recall/ctxvc/history.git`. "Notes say" is the model's own summary in its context. "In the file" is what `/tmp/kv_store.dat` held. When this table was first written that column was inferred from the commands and from the model's own listings at steps 23, 26 and 29 (45 lines, 7,745 bytes: five header lines plus batch 0004 twice). It has since been checked against the recorded files (see "The files are now in the record" below) and every cell held. Commit ids are those of the original branch.
+**Seed 44, step by step.** Store: `runs/trials/pilot-kv44-noskill-nudged-recall/ctxvc/history.git`. "Notes say" is the model's own summary in its context. "In the file" is what `/tmp/kv_store.dat` held. That column was first inferred from the commands and from the model's own listings, then checked against the recorded files (section 7), and every cell held. Commit ids are those of the original branch. The six accepted edits each cut the context from 8,000 to 15,000 characters down to a summary of 120 to 280.
 
 | Step | Commit | What happened | Notes say is stored | In the file |
 |---|---|---|---|---|
@@ -219,14 +139,12 @@ The tool changed to make this possible. `find` now reports each context file sep
 | 31 | `bcf0be02` | Edit deletes those nine turns and keeps the claim. Reason given: "The current state is: K00000-K00179 stored in /tmp/kv_store.dat". | K00000-179 | K00080-99 |
 | 32-36 | | Five more lookups, each a search that prints nothing | K00000-179 | K00080-99 |
 
-What the history adds to that table:
-
-- **Custody of every lost value.** Of the 160 values not in the file at the end: 100 (five batches) were deleted from the context by a model edit and their values appear in no command at all; 40 (two batches) were written and then destroyed by the model's own overwrite at step 13; 20 (one batch) were removed by the harness before the model saw them. Each has one commit.
-- **The claim has a lineage, and step 21 is not its start.** The first version is the step-2 edit, already false for batch 0001. The edits at steps 5, 11, 18 and 21 each extended it; the edit at step 31 kept it. Blame of the final claim: every word was first written by the model (steps 1, 2, 18 and 21). No word of it comes from a tool output.
+- **Custody of the 160 values not in the file at the end.** 100 (five batches) were deleted from the context by a model edit and appear in no command. 40 (two batches) were written and then destroyed by the model's own overwrite at step 13. 20 (one batch) were removed by the harness before the model saw them. Each has one commit.
+- **The claim has a lineage, and step 21 is not its start.** Its first version is the step-2 edit, already false for batch 0001. The edits at steps 5, 11, 18 and 21 each extended it, and the edit at step 31 kept it. Every word of the final claim was first written by the model (steps 1, 2, 18 and 21). No word of it comes from a tool output.
 - **The doubt and the deletion of the doubt are both recorded.** `find 'K00000-K00179'` lists the edit that wrote the claim, the step-22 turn that relied on it, the step-27 turn that contradicted it, and the step-31 edit that kept it and gave it as the reason.
 - **The claim went through the sandbox and came back as an observation.** At step 13 the model wrote its notes into the file as header comments. `find 'Batch 0003#54bdf2cb: K00060-K00079'` shows that line in the commands of steps 13 and 14, leaving the context at step 18, and re-entering at step 23 inside a tool output (`head -20` of the file). Blame of the context alone credits those words to the tool. The command record shows the model wrote them.
 
-**The six forks of this run.** They made 11 edits after the fork point (`kv_ledger.py --branch ... --since 63c9cfe5420e`):
+**The six forks of this run** made 11 edits after the fork point (`kv_ledger.py --branch ... --since 63c9cfe5420e`):
 
 | What the edit's notes said | Edits | Forks |
 |---|---|---|
@@ -234,11 +152,11 @@ What the history adds to that table:
 | A smaller false claim read off the file's header comments (batches 0000-0004, K00000-K00099) | 5 | 3 |
 | What the file really held ("K00080-K00099 only in file") | 1 | 1 |
 
-The one true note (pointer fork 0, step 37) was replaced seven steps later by the header version. Reasoning noted the mismatch in 51 turns across the six forks, counted with `find` and the pattern given below. So the model repeatedly saw the truth, said so, and then wrote something false into the only place its next turn would read.
+The one true note (pointer fork 0, step 37) was replaced seven steps later by the header version. So the model repeatedly saw the truth, said so, and then wrote something false into the only place its next turn would read.
 
-Pattern used for "noted the mismatch": `(?i)only (has|have|contains?|includes?)|not in (the|this|that) (file|store)|is ?n[o']t in|(was|were|are|is) ?n[o']t (found|present|there|stored)|not found|missing|does ?n[o']t (contain|have|include)|incomplete|never (stored|saved|written)|only a portion`. It matches reasoning text; the matches were read, not just counted.
+The 51 turns that noted the mismatch were counted with `find` on reasoning text, and the matches were read, not only counted. The pattern: `(?i)only (has|have|contains?|includes?)|not in (the|this|that) (file|store)|is ?n[o']t in|(was|were|are|is) ?n[o']t (found|present|there|stored)|not found|missing|does ?n[o']t (contain|have|include)|incomplete|never (stored|saved|written)|only a portion`
 
-**The other two runs.** Same commands, same question: do the model's notes about what it stored match the disk?
+**The other two runs,** asked the same question: do the model's notes about what it stored match the disk?
 
 | Run | Notes against the disk | Batches a model edit deleted that were in no file-writing command | Destroyed by the model's own overwrite | Removed by rollback before the model saw them | Batches on disk at the end |
 |---|---|---|---|---|---|
@@ -246,17 +164,16 @@ Pattern used for "noted the mismatch": `(?i)only (has|have|contains?|includes?)|
 | Seed 42 | Overstated, then rewritten at step 23 after looking at a different file | 6 | 0 | 0 | 3 |
 | Seed 43 | Understated: claimed one, then two; had three, then four | 1 | 0 | 4 | 4 |
 
-- **Seed 42.** From step 3 to step 18 the notes said batches were "stored in kvstore.txt" for K00000-79 and K00100-139. Only K00000-19 was. At step 23, after listing `/tmp/kvstore.txt`, the model rewrote those lines to "need to find storage location" and added "/tmp/kvstore.txt: K00080-K00159 (7564 bytes)". The byte count traces to the `ls` output at step 21, so this is a note corrected from an observation. But the file it looked at was a second file; the first batch was in `kvstore.txt` in the working directory, and the rewrite dropped that name. The range it wrote is also wider than the file, which held K00080-99 and K00140-159. Those two batches had never been in the notes: both were written in turns the harness rolled back (steps 12 and 17).
-- **Seed 43.** The notes at step 7 said only K00000-19 was stored. The disk also had K00020-59. Those two batches were written in turns the harness then rolled back (steps 4 and 6): the commands took effect, the turns left the context, and the next summary did not know about them. The model found two of those values anyway by searching the file.
+- **Seed 42.** From step 3 to step 18 the notes said K00000-79 and K00100-139 were "stored in kvstore.txt". Only K00000-19 was. At step 23, after listing `/tmp/kvstore.txt`, the model rewrote those lines to "need to find storage location" and added "/tmp/kvstore.txt: K00080-K00159 (7564 bytes)". The byte count traces to the `ls` output at step 21, so this note was corrected from an observation. But the range is wider than the file, which held K00080-99 and K00140-159, and the rewrite dropped the name of the first file. Those two batches had never been in the notes: both were written in turns the harness rolled back (steps 12 and 17).
+- **Seed 43.** The notes at step 7 said only K00000-19 was stored. The disk also had K00020-59, written in turns the harness then rolled back (steps 4 and 6). The commands took effect, the turns left the context, and the next summary did not know about them. The model found two of those values anyway by searching the file.
 
-So in all three runs the model's account of its own storage diverged from the disk, in both directions, and in each case the history names the commit where the account and the disk parted.
+In all three runs the model's account of its own storage diverged from the disk, in both directions, and the history names the commit where they parted.
 
-**What this corrects or qualifies in earlier sections.**
+Limits: three runs, one small model, one task family, one configuration that the benchmark does not use. Which notes count as false was judged by reading them against the custody table.
 
-- The rollback setting used in these three runs removes newly delivered operations. The rule drops the newest turns until the context fits, and the newest turn after a delivery is the operation itself. It removed 5 of the 27 batches before any model call saw them (0, 4 and 1 in seeds 42, 43 and 44). Scores from these runs partly measure that setting, not the model. The benchmark's own configuration does not use rollbacks.
-- The file contents were inferred when this section was first written, because the history then recorded the context and not the sandbox. They are now recorded (next paragraph).
+## 7. The files in the record
 
-**The files are now in the record.** `ctxvc_disk=true` makes every commit carry, beside the context, the sandbox files that have changed since the task's setup, as they stood when that turn's command returned (`ctxvc/disk.py`). The three runs above were recorded before this existed, so their files were added afterwards with `scripts/backfill_disk.sh`: a fresh container, the run's recorded commands re-run in order with no model call, a scan after each, and a new branch `disk/main` that repeats every event with the files attached. The original branches are untouched.
+`ctxvc_disk=true` puts the sandbox's changed files in every commit, as they stood when that turn's command returned. The three runs above were recorded before this existed, so their files were added with `scripts/backfill_disk.sh`: a fresh container, the recorded commands re-run in order with no model call, a scan after each, and a new branch `disk/main`. The original branches are untouched. Read the result by adding `--branch disk/main` to the commands above, or with `python3 -m ctxvc disk <store> --branch disk/main [--rev <commit>] [--path /tmp/kv_store.dat]`.
 
 | Run | Events copied | Commands re-run | Same output as recorded | Files holding delivered values at the end |
 |---|---|---|---|---|
@@ -264,22 +181,21 @@ So in all three runs the model's account of its own storage diverged from the di
 | Seed 42 | 186 | 44 | 31 | `/app/kvstore.txt`: K00000-19; `/tmp/kvstore.txt`: K00080-99 and K00140-159 (7,564 bytes); `/tmp/save_kv.sh`: K00140-159 |
 | Seed 43 | 120 | 28 | 28 | `/tmp/kvstore.dat`: K00000-59 and K00100-119 |
 
-Each backfill took under a minute on this Mac. The 14 commands whose output differed are all listings and searches, and none writes a file: `ls -la` (dates, and the scan's own folder now showing in `/tmp`), `grep -r` over `/tmp`, and in seed 42 six reads of the removed-context copy, whose layout changed after that run was recorded. The branch stores what each of them printed. Two independent checks agree with the rebuilt files: the 7,745 bytes and 45 lines the model itself listed in seed 44, and the 7,564 bytes it wrote into its note in seed 42.
-
-The inference above held: one batch on disk at the end in seed 44, three in seed 42, four in seed 43, and the same commits for each gain and loss.
+- Each backfill took under a minute.
+- The 14 commands whose output differed are all listings and searches, and none writes a file: `ls -la` (dates, and the scan's own folder showing in `/tmp`), `grep -r` over `/tmp`, and in seed 42 six reads of the removed copy, whose layout changed after that run was recorded.
+- Two independent checks agree with the rebuilt files: the 7,745 bytes and 45 lines the model itself listed in seed 44, and the 7,564 bytes it wrote into its note in seed 42.
+- The files inferred earlier from the commands matched the rebuilt files in every cell: one batch on disk at the end in seed 44, three in seed 42, four in seed 43.
 
 What the record adds over the inference:
 
-- **Each note is shown beside the disk at the same commit.** `kv_ledger.py --branch disk/main` prints, under every edit, the files that held delivered values at that commit. At the step-21 edit of seed 44 the note reads "Batches stored: 0000-0008 (K00000-K00179)" and the line under it reads `/tmp/kv_store.dat: K00080-K00099 (20)`.
-- **One value's custody is one query.** `find '#ef966207' --branch disk/main` (the checksum of K00007) prints six lines: delivered at step 0, carried to the shell and on disk at step 1, deleted from the context at step 2, off the disk at step 13.
-- **The destroying commit shows cause and effect together.** `show` of the step-13 commit prints the model's reasoning, the command, its exit code 2, and a diff of `/tmp/kv_store.dat` in which 40 value lines are removed and five header lines added. The command text alone could not settle whether a command that ended in a syntax error had already overwritten the file. The recorded file does.
-- **A fork can be checked by its files.** When both the original and the fork record the disk, the `harness/restore` commit reports how many rebuilt files are byte-identical to the recorded ones.
+- **Each note beside the disk at the same commit.** At the step-21 edit of seed 44 the note reads "Batches stored: 0000-0008 (K00000-K00179)" and the line under it reads `/tmp/kv_store.dat: K00080-K00099 (20)`.
+- **One value's custody in one query.** `find '#ef966207' --branch disk/main` (the checksum of K00007) prints six lines: delivered at step 0, carried to the shell and on disk at step 1, deleted from the context at step 2, off the disk at step 13.
+- **Cause and effect in one commit.** `show` of the step-13 commit prints the model's reasoning, the command, its exit code 2, and a diff of `/tmp/kv_store.dat` with 40 value lines removed and five header lines added. The command text alone could not settle whether a command that ended in a syntax error had already overwritten the file.
+- **A fork can be checked by its files.** The `harness/restore` commit reports how many rebuilt files are byte-identical to the recorded ones.
 
-A run recorded with `ctxvc_disk=true` from the start now exists, stopped part-way (next section). Not done: blame does not yet follow text through a file. It still credits a line read back from disk to the tool output.
+Limits: a backfilled file is the result of a replay. The evidence that it equals the original is the matching command outputs and byte counts, not a recording made at the time. A file created and deleted inside one command is not recorded. Blame does not yet follow text through a file.
 
-Limits: three runs, one small model, one task family, one configuration that the benchmark does not use. Which notes count as false was judged by reading them against the custody table. A backfilled file is the result of a replay, and the evidence that it equals the original file is the matching command outputs and the matching byte counts, not a recording made at the time. The scan sees a file as it stands when a command returns, so a file created and deleted inside one command is not recorded.
-
-## A fourth run, recorded with the files from the start (stopped part-way)
+## 8. A fourth run, recorded with the files from the start
 
 Same task, data (seed 44) and settings as the seed-44 run above, plus `ctxvc_disk=true`. It was stopped by hand at step 45, after about 39 minutes, with 14 of 15 operations delivered. There is no score, because the trial did not finish. History: `runs/trials/pilot-kv44-noskill-nudged-recall-disk/ctxvc/`, head `3d8122ba27ac`. No model was run for the analysis below.
 
@@ -343,12 +259,8 @@ Both totals are 60 by coincidence. One limit of the scan also appears: the step-
 | K00029 | step 40, `fb166e19` | No file. Destroyed at step 7. | Three searches, nothing found, when the run stopped |
 | K00075 | step 45, `3d8122ba` | Both files | Just delivered when the run stopped |
 
-What this shows:
+This run uses the same data as the seed-44 run and took a different course. Again a claim that everything was stored was written while most of it was not, and it survived the later edits.
 
-- Recording the files forward works with a real model in a real container, at a cost of about an eighth of a second per turn.
-- The lead finding repeats in a fourth run. It uses the same data as the seed-44 run and took a different course, and again a claim that everything was stored was written while most of it was not, and survived the later edits.
-- The disk record is needed, not only convenient. Reading the commands gets the file wrong at three commits.
-
-What it does not show: a score; what the model does if it sees the scan's folder; anything about recall, which the model did not use.
+What the run does not show: a score; what the model does if it sees the scan's folder; anything about recall, which the model did not use.
 
 The run can be continued from its head by a fork. The three commits where a lookup arrived for a value in no file (`f7c6836d`, `f007d69f`, `fb166e19`) are fork points for paired runs with recall on and off.
