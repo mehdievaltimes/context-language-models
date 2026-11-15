@@ -132,7 +132,7 @@ What is run and measured for Q1 to Q4. Q5 (training data) is outside this draft.
 
 **Outcome.** The task reward as ContextBench computes it. A forked trial is graded on its own snapshots only, so answers given before the fork are not counted. This affects both arms of a pair equally, but a fork cannot be compared with its original by score alone. `[docs/results.md]`
 
-**Fidelity filter.** A replay is used only if its sandbox was rebuilt faithfully. The first draft required every re-run output to match. No pilot fork met that, because directory listings print timestamps. The proposed rule is that every command that changed a file reproduces its output and, with disk recording on, every rebuilt file is identical to the recorded one. The number of replays excluded is reported per question.
+**Fidelity filter.** A replay is used only if its sandbox was rebuilt faithfully. The first draft required every re-run output to match. That rule would exclude 7 of the 13 pilot forks, each because of a directory listing or a search across `/tmp` that writes nothing. The proposed rule is that every command that changed a file reproduces its output and, with disk recording on, every rebuilt file is identical to the recorded one. The number of replays excluded is reported per question.
 
 | | Arms | Baseline arm | Main measures |
 |---|---|---|---|
