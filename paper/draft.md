@@ -12,7 +12,7 @@ Draft of 2026-11-15. It replaces the draft of 2026-11-13, which is in git histor
 
 ## Abstract
 
-Context Language Models (CLMs) manage their own memory: instead of the harness compacting old turns, the model rewrites the text it will read next. Each rewrite is a decision about what matters, and it destroys the earlier text. We build `ctxvc`, a version-control layer for the reference CLM harness that needs no change to it. Every change to the context becomes one commit holding the diff, who made it, the command, the reasoning the model wrote on that turn, the step in the run, and the files its commands left on disk. The history can be verified, searched, and forked from any commit to replay the run with or without an intervention. We use it to study what self-editing models do to their own record. In pilots with a 9B model, the model's notes about what it had stored diverged from the disk in all four runs in which it edited without a method text. In one run a false note is traced to a single commit, survives every later edit, and part of it returns to the context inside a tool output. In six forks from one commit, the model answers 5 of 6 remaining lookups when it can read its removed context and 0 of 6 when it cannot, but it opened that copy unprompted in only 1 of 4 runs. These are pilot results on one small model. The paper-scale runs are not done.
+Context Language Models (CLMs) manage their own memory: instead of the harness compacting old turns, the model rewrites the text it will read next. Each rewrite is a decision about what matters, and it destroys the earlier text. We build `ctxvc`, a version-control layer for the reference CLM harness that needs no change to it. Every change to the context becomes one commit holding the diff, who made it, the command, the reasoning the model wrote on that turn, the step in the run, and the files its commands left on disk. The history can be verified, searched, and forked from any commit to replay the run with or without an intervention. We use it to study what self-editing models do to their own record. In pilots with a 9B model, the model's notes about what it had stored diverged from the disk in all four runs in which it edited without a method text. In one run a false note is traced to a single commit, survives every later edit, and part of it returns to the context inside a tool output. In six forks from one commit, the model answers 5 of 6 remaining lookups when it can read its removed context and 0 of 6 when it cannot, but it opened that copy unprompted in only 1 of 4 runs. Those six forks do not pass the replay filter set for the main runs. These are pilot results on one small model. The paper-scale runs are not done.
 
 ## 1. Setting
 
@@ -132,7 +132,7 @@ What is run and measured for Q1 to Q4. Q5 (training data) is outside this draft.
 
 **Outcome.** The task reward as ContextBench computes it. A forked trial is graded on its own snapshots only, so answers given before the fork are not counted. This affects both arms of a pair equally, but a fork cannot be compared with its original by score alone. `[docs/results.md]`
 
-**Fidelity filter.** A replay is used only if its sandbox was rebuilt faithfully. The first draft required every re-run output to match. That rule would exclude 7 of the 13 pilot forks, each because of a directory listing or a search across `/tmp` that writes nothing. The proposed rule is that every command that changed a file reproduces its output and, with disk recording on, every rebuilt file is identical to the recorded one. The number of replays excluded is reported per question.
+**Fidelity filter.** A replay is used only if every command re-run to rebuild its sandbox reproduces its recorded output. The number of replays excluded is reported per question. The rule is strict on purpose. Its cost is that a directory listing, which prints file times, or a search across `/tmp`, which sees the harness's temporary files, excludes every fork taken after it. It excludes 7 of the 13 pilot forks (section 6).
 
 | | Arms | Baseline arm | Main measures |
 |---|---|---|---|
@@ -215,7 +215,7 @@ With recall 5 of 6 remaining lookups were answered correctly, and without it 0 o
 
 **A recall result can be rolled back.** In the seed-42 run the model found the lost value in the removed copy at step 42. The search output was about 4,600 characters, pushed the context over its limit, and the rollback dropped the turn. The copy's format was then changed to one line per line, capped at 400 characters. In a fork from step 41 the same searches returned 833 and 238 characters, and the model answered.
 
-**Replay fidelity.** Every fork rebuilt its sandbox by re-running the recorded commands: 31 of 39 outputs matched in the first fork, 28 of 31 in each of the six paired forks, and 18 of 18 in each of the six pointer forks. Every output that differed was a directory listing or a search across `/tmp`. No command that changed a file differed.
+**Replay fidelity.** Every fork rebuilt its sandbox by re-running the recorded commands: 31 of 39 outputs matched in the first fork, 28 of 31 in each of the six paired forks, and 18 of 18 in each of the six pointer forks. Every output that differed was a directory listing or a search across `/tmp`. No command that changed a file differed. Under the filter in section 5 only the six pointer forks qualify. The first fork and the six paired forks are excluded, so the 5 of 6 against 0 of 6 recall result and the step-41 result are illustrations and have to be repeated in replays that pass.
 
 **The files in the record.** Backfilling the three runs re-ran 105 commands with no model, of which 91 printed what the original recorded. The 14 that differed were listings and searches. The rebuilt sizes match sizes the model itself printed during the runs. In the fourth run, 44 scans took 0.13 s each on average, with no errors. That run also shows why the files are needed. Reading the commands gets the file wrong at three commits:
 
@@ -248,7 +248,7 @@ Resolved since the first draft: replay with a real model (resample, recall on an
 
 1. **Store out of the model's reach** in a running container. Harbor documents it. It is not confirmed.
 2. **Main runs.** Families, sizes, seeds, `n`, the rule for fork points, and whether rollbacks are on. The paper's 32K settings need a GPU.
-3. **Fidelity filter.** The rule proposed in section 5 needs the author's decision.
+3. **Fidelity filter.** Decided: every re-run output must match. The recall result has to be repeated in forks that pass. To lose fewer forks, the restore could reproduce file times and keep the harness's files out of `/tmp`. That is not written.
 4. **Driver for paired replays.** `scripts/fork_pairs.sh` runs recall on and off at one commit. A driver that takes a list of commits, scores the arms and writes one table is not written.
 5. **Interventions with a real model:** `revert`, `fold`, `drop`. Whether to add one that combines `revert` and `fold` is undecided. The paragraph-only arm for Q3 needs code.
 6. **Before and after upstream pull request #13.** Needs a second copy of the harness.

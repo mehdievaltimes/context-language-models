@@ -58,7 +58,7 @@ All on one Mac: Qwen3.5-9B (4-bit, llama.cpp) running the reference CLM agent on
 | Without the method text or reminders, the model does not edit at all | Two runs scored 0 and ended at the budget wall after 4 model calls | |
 | With reminders and rollbacks on, the model edits on its own and loses data | Four key-value runs | The benchmark does not use this configuration, and its rollbacks also drop delivered operations |
 | The model's notes about what it stored diverge from the disk | All four runs, in both directions. In one, the notes claimed nine batches when the file held one; the claim enters at one commit and survives every later edit. | Which notes count as false was judged by reading |
-| Recall repairs a loss when the model looks | Six forks from one commit: 5 of 6 lookups correct with recall, 0 of 6 without | One fork point, three continuations per arm |
+| Recall repairs a loss when the model looks | Six forks from one commit: 5 of 6 lookups correct with recall, 0 of 6 without | One fork point, three continuations per arm. The forks matched 28 of 31 re-run outputs, so they fail the strict replay filter and must be repeated. |
 | The model rarely looks | It opened the removed copy unprompted in 1 of 4 runs. A pointer on the edit receipt did not change that: none of three pointer forks opened it. | |
 | Replay works with a real model | The first fork re-ran 39 recorded commands. Every command that changed a file reproduced its output. | The 8 that differed were listings and searches |
 | The files can be recorded in each commit | Backfill of three runs: 105 commands re-run, 91 with the same output. One run recorded from the start: 44 scans at 0.13 s each. | That run was stopped at step 45 and has no score |
@@ -70,7 +70,7 @@ The lead example for the paper may not be recall. It may be a self-written claim
 
 1. **Paper-scale runs on a GPU.** The paper used Qwen3.6-27B and Qwen3.5-9B on vLLM and Claude 4.6 Sonnet at 32K. The first GPU session has to establish four things, in this order:
    - The pipeline runs unchanged against vLLM at the 32K budget: recording, recall and disk recording on, histories that verify, counts that match upstream's own logs.
-   - A fork restores on that machine: the recorded commands re-run and their outputs match.
+   - A fork restores on that machine: the recorded commands re-run and every output matches.
    - The model can use what it is given. Measure how often it opens the removed copy or `LOG.txt` without being told to, and whether what it retrieves ends up in an answer. This is the open risk.
    - The same with Qwen3.6-27B, to see whether use of the tools depends on model size.
 2. **Interventions with a real model.** `revert` and `fold` are tested with a scripted model only. `fold` separates the parser's role change from the model's own edit (Q1).
