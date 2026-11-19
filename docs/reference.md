@@ -177,20 +177,45 @@ For a hosted model, export the provider's key in your own shell and pass `<provi
 
 ## Server setup (Linux, NVIDIA GPU)
 
-Not run on a GPU yet. Setup, the test suite and the task rebuild were checked on a fresh clone on the Mac (Python 3.14.7, where the pilots used 3.13.7). The model server and a trial on the server were not.
+Follow these in order. Step 1 was checked on a fresh clone on the Mac (Python 3.14.7, where the pilots used 3.13.7), and the commands in step 5 were run on the Mac pilots' histories. Steps 2, 3, 4 and 6 were not run: vLLM, the server flags and a trial on the server are untested, and `run_pilot.sh` was only checked for syntax and its missing-task guard. Treat the first server trial as the check that the pipeline works there.
 
-```bash
-git clone <this repository> && cd ctxvc
-scripts/setup_server.sh                      # .venv from requirements.txt, upstream clones at the pinned commits
-. scripts/env.sh && python -m unittest discover -s tests -t .
-scripts/make_pilot_tasks.sh                  # kv-R180 seeds 42-44, identical to the pilots' tasks
-```
+**Needs:** Linux, Docker with Compose that your user can run without `sudo`, an NVIDIA driver with CUDA, Python 3.13 if you can get it, and about 20 GB of GPU memory for Qwen3.5-9B or about 60 GB (one 80 GB card, or `TP=2`) for Qwen3.6-27B. The GPU sizes are arithmetic on the weights, not measured.
 
-- **Model server.** Install vLLM in its own environment, then `scripts/serve_vllm.sh` (the reference harness README's `vllm serve` command: tool calling on, `qwen3_coder` parser, `qwen3` reasoning parser, port 8008). It has not been run. The window must hold the context budget plus `max_tokens`.
-- **Run a trial.** `scripts/run_trial.sh <task_dir> openai/<served name> --agent-kwarg api_base=http://127.0.0.1:8008/v1 --agent-kwarg ctxvc_recall=true --agent-kwarg ctxvc_lookup=true ...`. At the paper's 32K budget use the benchmark's own tasks (`third_party/ContextBench/tasks/...`), not the 8K pilot tasks.
-- **Docker.** `scripts/env.sh` uses the Colima socket only if it exists, so a native Docker is left as it is. The user running Harbor needs access to it.
-- **Forks from the pilot runs** need the original history, which is not in the repository: copy `runs/trials/<trial>/ctxvc/` (20 MB for seed 44) to the same path on the server, for example with `rsync -a`. A fresh repeat on seed 42 or 43 needs nothing from `runs/`.
-- **Pins.** `requirements.txt` is the Mac environment frozen (Python 3.13.7, Harbor 0.16.1, litellm 1.109.1). The upstream commits are in `scripts/setup_server.sh`.
+1. **Clone and set up.**
+   ```bash
+   git clone <this repository> ctxvc && cd ctxvc
+   scripts/setup_server.sh                      # .venv from requirements.txt; upstream clones at the pinned commits
+   . scripts/env.sh && python -m unittest discover -s tests -t .      # 114 tests, about 3 minutes
+   scripts/make_pilot_tasks.sh                  # kv-R180 seeds 42-44, identical to the pilots' tasks
+   ```
+2. **Install vLLM in its own environment** (it pins CUDA packages that would clash with Harbor's): `python3 -m venv ~/vllm-env && ~/vllm-env/bin/pip install vllm`.
+3. **Serve the model**, in a second terminal. The window must hold the context budget plus `max_tokens`. For the 8K pilot tasks that is 8,192 + 2,048, so 12,288:
+   ```bash
+   PATH=~/vllm-env/bin:$PATH scripts/serve_vllm.sh Qwen/Qwen3.5-9B 12288 qwen3.5-9b
+   curl -s http://127.0.0.1:8008/v1/models      # lists qwen3.5-9b when it is ready
+   ```
+   `serve_vllm.sh` is the reference harness README's `vllm serve` command (tool calling on, `qwen3_coder` parser, `qwen3` reasoning parser) with the port and `TP` settable. The README gives it for Qwen3.6-27B; both model names exist on Hugging Face, but the flags have not been run against Qwen3.5-9B.
+4. **Smoke test: repeat a Mac pilot.** Seed 44 with the hint is the run that scored 5 of 6 on the Mac ([results.md](results.md#10-lookup-hint-the-history-says-where-a-missing-key-went)):
+   ```bash
+   scripts/run_pilot.sh 44 openai/qwen3.5-9b smoke-hint \
+       --agent-kwarg ctxvc_recall=true --agent-kwarg ctxvc_disk=true --agent-kwarg ctxvc_hint=pointer
+   ```
+   `run_pilot.sh` fixes the Mac pilots' harness settings (8,192-token budget, 1,024 reserve, `max_tokens=2048`, reminders on, 6 rollbacks, 60 model calls) and takes the ctxvc arm as extra options. Docker builds the task image on the first run.
+5. **Read what happened.**
+   ```bash
+   python -m ctxvc verify runs/trials/smoke-hint/ctxvc/history.git      # the record is intact
+   python -m ctxvc log    runs/trials/smoke-hint/ctxvc/history.git      # every event
+   cat runs/trials/smoke-hint/result.json                               # the score
+   ```
+   A model that is faster and bigger than the Mac's 4-bit 9B will not give the same numbers; what has to match is that the history verifies and its counts agree with the harness's own logs.
+6. **The runs that were deferred to the server.** Each is `run_pilot.sh <seed> openai/<served name> <trial-name> <arm options>`:
+   - the hint repeats on seeds 42 and 43 (`ctxvc_recall=true ctxvc_disk=true ctxvc_hint=pointer`), and without the hint for comparison;
+   - the lookup command, to see whether the model calls it unprompted (`ctxvc_recall=true ctxvc_lookup=true`; the record flags each use as `cause.lookup`);
+   - Qwen3.6-27B: serve it with `scripts/serve_vllm.sh` and no arguments, and pass `openai/qwen36-27b`. At the paper's 32K budget use the benchmark's own tasks (`third_party/ContextBench/tasks/kv-store-R1000-seed42` and the others there) with `scripts/run_trial.sh`, not the 8K pilot tasks, and size the window at 65,536.
+
+**Forks from the pilot runs** need the original history, which is not in the repository. Copy `runs/trials/<trial>/ctxvc/` (20 MB for seed 44) to the same path on the server, for example with `rsync -a`, and use the fork options in the README's table of agent kwargs. A fresh repeat needs nothing from `runs/`.
+
+**Pins.** `requirements.txt` is the Mac environment frozen (Python 3.13.7, Harbor 0.16.1, litellm 1.109.1). The upstream commits are in `scripts/setup_server.sh`. `scripts/env.sh` uses the Colima socket only if it exists, so a native Docker is left as it is.
 
 ## The built-in testbed
 

@@ -18,7 +18,7 @@ set -euo pipefail
 . "$(dirname "$0")/env.sh"
 if [ $# -lt 2 ]; then sed -n 2,16p "$0"; exit 2; fi
 task=$1; model=$2; shift 2
-docker info >/dev/null 2>&1 || { echo "Docker is not running. Start it with: colima start" >&2; exit 1; }
+docker info >/dev/null 2>&1 || { echo "Docker is not reachable (on a Mac with Colima: colima start; on Linux: is this user in the docker group?)" >&2; exit 1; }
 # Harbor's time limits count only time awake, so a sleeping Mac stretches a run. `caffeinate -i`
 # stops idle sleep for as long as the trial runs. It cannot stop the sleep caused by closing the lid.
 awake=""; command -v caffeinate >/dev/null 2>&1 && awake="caffeinate -i"
