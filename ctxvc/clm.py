@@ -54,6 +54,18 @@ DISK: re-run its commands in a fresh container, scan after each, and write a bra
 `disk/<branch>` that repeats every event of the run with the files attached. No model
 is called. Each copied command says whether its output matched the recorded one, which
 is the evidence that the rebuilt files are the files the run had.
+
+CHECK (`ctxvc_check=note|guard`, needs DISK, ContextBench tasks). When an edit removes
+lines the task stream delivered, look for each of them in the files the run has written
+(see custody.py). `note`: the edit's receipt says how many are in files and how many are
+in no file. `guard`: an edit that would remove task data found in no file is not applied,
+and the model is told which lines are missing. The system prompt describes the rule.
+
+HINT (`ctxvc_hint=pointer|quote`, needs RECALL, ContextBench tasks). When a command names
+an identifier the task gave (a key, say) and its output does not show it, and the task
+line naming it is no longer in the context, the harness says where that line is: in a
+file the run wrote (needs DISK), or in the removed-context copy, with the `sed` command
+that prints it (`pointer`) or the line itself (`quote`).
 """
 
 from __future__ import annotations
@@ -70,6 +82,7 @@ from difflib import SequenceMatcher
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 
+from .custody import CHECK_NOTE, HINT_NOTE, Custody, Hint, blocked_note, hint_note, receipt_note
 from .disk import DiskWatch, states as disk_states
 from .store import Event, Store
 
@@ -265,6 +278,9 @@ class Recorder:
             base: dict[str, Any] = {"command": command, "exit": code}
             if self.recall_dir and self.recall_dir in command:
                 base["recall"] = True
+            hints = getattr(obs, "ctxvc_hint", None)
+            if hints:
+                base["hint"] = hints
             edited = rendered is not None and read_back is not None and read_back.strip() != rendered.strip()
             if not edited:
                 self._commit(messages, protect, step=step, actor="model", kind="exec", thought=self.thought,
@@ -273,12 +289,14 @@ class Recorder:
             self._commit(before, protect, step=step, actor="model", kind="edit", cause=base,
                          thought=self.thought, mirror=read_back)
             note = (getattr(obs, "notes", "") or "").strip()
+            check = getattr(obs, "ctxvc_check", None)
+            extra = {"check": check} if check else {}
             if changed:
                 roles = lambda ms: dict(Counter(str(m.get("role")) for m in ms[protect:]))  # noqa: E731
                 self._commit(messages, protect, step=step, actor="harness", kind="apply",
-                             cause={"note": note, "roles_before": roles(before), "roles_after": roles(messages)})
+                             cause={"note": note, "roles_before": roles(before), "roles_after": roles(messages), **extra})
             else:
-                self._commit(before, protect, step=step, actor="harness", kind="reject", cause={"note": note})
+                self._commit(before, protect, step=step, actor="harness", kind="reject", cause={"note": note, **extra})
         self._safely(run)
 
     def finish(self, messages: Messages, protect: int, step: int) -> None:
@@ -406,6 +424,17 @@ class Removed:
             fh.write(f"{step} | {len(text)} | {who} | {f.name} | {why}\n")
         self.pending |= {f, self.log_file}
 
+    def entries(self):
+        """(sandbox path, line number, step, who removed it, text) for every line of the copy."""
+        for f in sorted(self.host.glob("step-*.txt")):
+            step, who = None, None
+            for i, text in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+                m = re.match(r"# removed at step (\d+) by (.+)$", text)
+                if m:
+                    step, who = int(m.group(1)), m.group(2)
+                    continue
+                yield f"{self.sandbox_dir}/{f.name}", i, step, who, text
+
     async def sync(self, environment: Any, limit: int | None = None) -> None:
         self.update(limit)
         if not self.ready:
@@ -435,11 +464,43 @@ async def _watch(rec: Recorder, environment: Any, scan: bool = True) -> dict | N
         return None
 
 
+MAX_HINTS = 3  # identifiers explained after one command
+
+
+def _lookups(custody: Custody, command: str, obs: Any, seen: dict, rec: Recorder, removed: Removed | None,
+             scan: dict | None) -> list[Hint]:
+    """Task identifiers the command named that its output does not show, with where their lines are."""
+    if scan and any("__pycache__" not in p for p in scan.get("written", []) + scan.get("removed", [])):
+        return []  # a command that wrote files was storing, not looking something up
+    rendered, back = seen.get("rendered"), seen.get("read_back")
+    if rendered is None or getattr(obs, "touched_ctx", False) or (back is not None and back.strip() != rendered.strip()):
+        return []  # an edit of the context names identifiers in its notes, not in a search
+    context = rendered
+    result = getattr(obs, "result", None)
+    output = (getattr(result, "stdout", "") or "") + (getattr(result, "stderr", "") or "")
+    files = {path: sha for path, (_, sha) in rec.disk.files.items()} if rec.disk is not None else {}
+    found: list[Hint] = []
+    for key in custody.mentioned(command):
+        if key in output:
+            continue
+        h = custody.locate(key, context, files, rec.store.text, removed.entries() if removed is not None else ())
+        if h is not None:
+            found.append(h)
+            if len(found) == MAX_HINTS:
+                break
+    return found
+
+
 def instrument(ctx_env: Any, budget: Any, rec: Recorder, step: Callable[[], int],
-               removed: Removed | None = None) -> None:
+               removed: Removed | None = None, custody: Custody | None = None, guard: bool = False,
+               hint: str | None = None) -> None:
     """Wrap a ContextEnv and a BudgetController in place so every context event reaches `rec`.
 
-    `step` returns the index of the current model call (ClmAgent.n_lm_calls).
+    `step` returns the index of the current model call (ClmAgent.n_lm_calls). With `custody`
+    (needs `rec.disk`), every edit is checked for task data it removes; with `guard`, an edit
+    that would remove task data found in no file is handed back to the harness as no change. With
+    `hint` (pointer | quote), a command whose output does not show a task identifier it named is
+    told where the task line naming it is now.
     """
     seen: dict[str, Any] = {}
     write, read, do_step, evaluate = ctx_env.write_mirror, ctx_env.read_mirror, ctx_env.step, budget.evaluate
@@ -449,8 +510,29 @@ def instrument(ctx_env: Any, budget: Any, rec: Recorder, step: Callable[[], int]
         return seen["rendered"]
 
     async def read_mirror(environment: Any) -> str | None:
-        seen["read_back"] = await read(environment)
-        return seen["read_back"]
+        back = seen["read_back"] = await read(environment)
+        rendered = seen.get("rendered")
+        if custody is None or back is None or rendered is None or back.strip() == rendered.strip():
+            return back
+        # The command has run and the harness is about to apply its edit. Scan now, so that a
+        # file written by this same command counts as saved.
+        seen["scanned"] = True
+        seen["scan"] = await _watch(rec, environment)
+        if seen["scan"] is None:
+            return back  # no up-to-date record of the files: no check, rather than a wrong one
+        try:
+            files = {path: sha for path, (_, sha) in rec.disk.files.items()}
+            seen["check"] = check = custody.check(rendered, back, files, rec.store.text)
+        except Exception:
+            if rec.strict:
+                raise
+            rec.gaps += 1
+            log.exception("ctxvc: the memory check failed; the edit goes to the harness unchecked")
+            return back
+        if guard and check.missing:
+            seen["blocked"] = True
+            return rendered  # the harness sees an unchanged file: nothing is applied
+        return back
 
     async def step_(command: str, messages: Messages, *, environment: Any, pending: dict | None = None) -> Any:
         before = copy.deepcopy(messages)
@@ -467,10 +549,30 @@ def instrument(ctx_env: Any, budget: Any, rec: Recorder, step: Callable[[], int]
                 log.exception("ctxvc: could not refresh the removed-context copy")
         await _watch(rec, environment, scan=False)  # the starting point, if nothing set it earlier
         obs = await do_step(command, messages, environment=environment, pending=pending)
-        await _watch(rec, environment)  # what the command left on the disk goes into this turn's commits
+        # What the command left on the disk goes into this turn's commits.
+        scan = seen.get("scan") if seen.get("scanned") else await _watch(rec, environment)
         if (removed is not None and getattr(obs, "ctx_changed", False) and seen.get("rendered") is not None
                 and seen.get("read_back") is not None and removed_text(seen["rendered"], seen["read_back"])):
             obs.notes = (obs.notes or "") + receipt_pointer(removed.sandbox_dir, step())
+        check = seen.get("check")
+        if check is not None:
+            obs.ctxvc_check = {**check.summary(), "blocked": bool(seen.get("blocked"))}
+            if seen.get("blocked"):
+                obs.notes = blocked_note(check)  # in place of upstream's "your edit matched nothing"
+            elif getattr(obs, "ctx_changed", False):
+                obs.notes = (obs.notes or "") + receipt_note(check)
+        if hint and custody is not None:
+            try:
+                found = _lookups(custody, command, obs, seen, rec, removed, scan)
+            except Exception:
+                if rec.strict:
+                    raise
+                rec.gaps += 1
+                log.exception("ctxvc: the lookup check failed")
+                found = []
+            if found:
+                obs.notes = (obs.notes or "") + "".join(hint_note(h, hint) for h in found)
+                obs.ctxvc_hint = [h.summary() for h in found]
         rec.after_step(command, before, seen.get("rendered"), seen.get("read_back"), obs, messages,
                        ctx_env.protect, step())
         return obs
@@ -606,6 +708,10 @@ def versioned(base: type) -> type:
       ctxvc_backfill      with ctxvc_fork=<last commit of a run>: call no model. Re-run the run's
                           commands in the fresh sandbox and write branch disk/<branch>, a copy of
                           the run with the sandbox's files attached to every event.
+      ctxvc_check         note | guard: check each edit for task data it removes against the files
+                          the run has written (needs ctxvc_disk; ContextBench tasks).
+      ctxvc_hint          pointer | quote: after a command whose output does not show a task
+                          identifier it named, say where that task line is (needs ctxvc_recall).
     """
 
     stream_agent = hasattr(base, "cb_setup")  # a ContextBench agent: operations arrive from a stream
@@ -614,7 +720,7 @@ def versioned(base: type) -> type:
         def __init__(self, logs_dir: Path, *args: Any, ctxvc_dir: str | None = None, ctxvc_strict: Any = False,
                      ctxvc_recall: Any = False, ctxvc_fork: str | None = None, ctxvc_fork_branch: str = "main",
                      ctxvc_name: str = "replay", ctxvc_intervention: str | None = None, ctxvc_disk: Any = False,
-                     ctxvc_backfill: Any = False, **kwargs: Any) -> None:
+                     ctxvc_backfill: Any = False, ctxvc_check: str | None = None, ctxvc_hint: str | None = None, **kwargs: Any) -> None:
             super().__init__(logs_dir, *args, **kwargs)
             import clm_harness.clm_agent.harness as upstream
             from clm_harness.context_utils.context_string import render_editable
@@ -632,6 +738,16 @@ def versioned(base: type) -> type:
                      else [] if watch.lower() in ("", "false", "0", "no", "off", "none")
                      else [d for d in watch.split(":") if d])
             note = RECALL_NOTE.format(dir=sandbox_dir)
+            check = str(ctxvc_check or "").strip().lower()
+            check = "" if check in ("", "false", "0", "no", "off", "none") else check
+            if check and (check not in CHECK_NOTE or not roots or backfill):
+                raise ForkError(f"ctxvc_check={ctxvc_check!r}: use note or guard, with ctxvc_disk on and no backfill")
+            hint = str(ctxvc_hint or "").strip().lower()
+            hint = "" if hint in ("", "false", "0", "no", "off", "none") else hint
+            if hint and (hint not in HINT_NOTE or not recall or backfill):
+                raise ForkError(f"ctxvc_hint={ctxvc_hint!r}: use pointer or quote, with ctxvc_recall on and no backfill")
+            custody = Custody() if check or hint else None
+            memory = (CHECK_NOTE[check] if check else "") + (HINT_NOTE[hint] if hint else "")
             self._ctxvc_offset = 0
             self._ctxvc_ops = 0  # task-stream operations already delivered at the fork
             self._ctxvc_plan: list[tuple[int, str, str, str | None, int]] = []
@@ -650,18 +766,29 @@ def versioned(base: type) -> type:
                 protect = int(saved.get("protect", self._protect))
                 start, cause = intervene(store, at, ctxvc_fork_branch, state, protect, ctxvc_intervention,
                                          recall_dir=sandbox_dir if recall else None)
-                # Bring the recall paragraph of the pinned prompt in line with this run: add it,
-                # replace an older wording of it, or take it out when recall is off for this fork.
-                system, mark = _content(start[0]), "\n\n## Removed context"
+                # Bring the recall and memory-check paragraphs of the pinned prompt in line with this
+                # run: add them, replace an older wording, or take them out when off for this fork.
+                original, mark = _content(start[0]), "\n\n## Removed context"
+                system = original
+                for paragraph in (*CHECK_NOTE.values(), *HINT_NOTE.values()):
+                    system = system.replace(paragraph, "")
                 had = mark in system
-                wanted = system.split(mark)[0] + (note if recall else "")
-                if wanted != system:
+                with_recall = system.split(mark)[0] + (note if recall else "")
+                wanted = with_recall + memory
+                if wanted != original:
                     start = copy.deepcopy(start)
                     start[0]["content"] = wanted
-                    change = ("updated" if had else "enabled") if recall else "disabled"
-                    cause = {**(cause or {}), "recall": change}
+                    cause = dict(cause or {})
+                    if with_recall != system:
+                        cause["recall"] = ("updated" if had else "enabled") if recall else "disabled"
+                    if "".join(q for q in (*CHECK_NOTE.values(), *HINT_NOTE.values()) if q in original) != memory:
+                        cause["memory"] = {"check": check or None, "hint": hint or None}
                 history = store.log(ctxvc_fork_branch)
                 history = history[: next(i for i, e in enumerate(history) if e.sha == at.sha) + 1]
+                if custody is not None:  # the task input delivered before the fork
+                    for e in history:
+                        if e.actor == "user" and e.kind == "append" and (e.cause or {}).get("source") == "task stream":
+                            custody.add_input(_content(json.loads(store.read(e.sha, MESSAGES))[-1]))
                 if backfill:
                     branch, i = f"disk/{ctxvc_fork_branch}", 1
                     while branch in store.branches():
@@ -695,6 +822,9 @@ def versioned(base: type) -> type:
 
                 def cb_user_turns(texts: list[str]) -> list[dict[str, str]]:
                     stream_texts.update(texts)
+                    if custody is not None:
+                        for text in texts:
+                            custody.add_input(text)
                     return make(texts)
 
                 self.cb_user_turns = cb_user_turns  # type: ignore[method-assign]
@@ -715,7 +845,8 @@ def versioned(base: type) -> type:
                     self._rec._commit(start, protect, step=at.step, actor="researcher", kind="intervene",
                                       cause={**(cause or {}), "forked_from": at.sha})
             removed = Removed(store, branch, root / f"removed-{tag}", sandbox_dir) if recall else None
-            instrument(self._ctx, self._budget, self._rec, lambda: self._ctxvc_offset + self.n_lm_calls, removed)
+            instrument(self._ctx, self._budget, self._rec, lambda: self._ctxvc_offset + self.n_lm_calls, removed,
+                       custody=custody, guard=check == "guard", hint=hint or None)
 
             opening = self._resume.replay
 
@@ -724,8 +855,9 @@ def versioned(base: type) -> type:
                 if start is not None:
                     return copy.deepcopy(start)
                 out = opening(messages, **kw)
-                if recall:
-                    out[0] = {**out[0], "content": _content(out[0]) + note}
+                if recall or memory:
+                    extra = (note if recall else "") + memory
+                    out[0] = {**out[0], "content": _content(out[0]) + extra}
                 return out
 
             self._resume.replay = replay

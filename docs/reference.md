@@ -54,6 +54,31 @@ scripts/backfill_disk.sh runs/trials/<trial>
 
 It starts a fresh container, re-runs the recorded commands with no model, scans after each, and writes branch `disk/main` in the same store. Each re-run command records whether its output matched the original's.
 
+## Memory check (`ctxvc_check=guard` or `note`, needs `ctxvc_disk`)
+
+When an edit removes data the task stream delivered, each removed line is looked up in the files the run has written ([custody.py](../ctxvc/custody.py)).
+
+- **Task data:** a line of a task message holding an identifier (four or more letters or digits, at least one a digit) that occurs in no other line of task input so far, such as a key or a value's checksum. Batch markers, instructions and prose are not task data.
+- **Lost:** some line of the context held it before the edit and none does after. A copy the model made counts as in the context.
+- **Held:** a line of text holds a task line if it has all of its identifiers and all but at most one in ten (at least one) of its other words, in any order and format. `K00001=ember fathom` holds `SET K00001 = ember fathom`; `K00001=...#06024fe6` does not.
+- **Saved:** a line of a file the run wrote holds it. A file written by the same command counts. Binary files are skipped.
+- **`guard`:** an edit that would lose a line saved nowhere is handed to the harness as no change. The model is told how many lines are missing and shown one. **`note`:** the edit is applied and its receipt says how many lost lines are in files and how many are in no file.
+- **Record:** the `harness/apply` or `harness/reject` commit carries `cause.check` with the counts and whether the edit was refused.
+- A short paragraph in the system prompt describes the rule.
+
+Replayed over the applied edits of the four recorded key-value runs (no model), the check finds exactly the losses in the hand-built custody tables: whole batches, 100 lines in seed 44, 120 in seed 42, 20 in seed 43 and 100 in the disk-recorded seed-44 run. The guard would have refused 14 of the 23 applied edits and let through the 9 that removed only saved data. It does not gate rollbacks: in the one live run the model ignored the refusals, and rollbacks dropped the unsaved batches instead ([results.md](results.md#9-memory-guard-a-check-on-every-edit-replayed-and-run-once)).
+
+## Lookup hint (`ctxvc_hint=pointer` or `quote`, needs `ctxvc_recall`)
+
+The same record, used at read time. After a command that names a task identifier (a key, say) whose output does not show it, the harness says where the task line naming it is now, if the context no longer holds it.
+
+- **In a file the run wrote** (needs `ctxvc_disk`): the file and line number.
+- **Only in the removed copy:** the step it left the context, what removed it, and the `sed -n 'Np' <file>` command that prints exactly that line (`pointer`), or the line itself (`quote`).
+- **Skipped:** commands that wrote a file (storing, not looking up), commands that edited or named the context file, and identifiers the output shows. At most three hints per command.
+- **Record:** the command's commit carries `cause.hint` with each identifier and where it pointed.
+
+Replayed over the five recorded seed-42, 43 and 44 runs, it fires on 27 commands (34 identifiers before the cap of three per command). Each lookup that came back empty in seed 44 gets a hint (K00134 three times, K00004, K00121, K00029, K00075), each pointing to the exact line in the removed copy. In seed 43 it points to the file line the model's search missed because of a format change (K00118).
+
 ## Replay
 
 ```bash

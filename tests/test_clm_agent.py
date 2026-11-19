@@ -679,6 +679,139 @@ class StreamTest(AgentCase):
         self.assertEqual((restore.cause["commands"], restore.cause["outputs_matched"]), (2, 2))
         self.assert_sent_matches_record(store, "cf/replay/0", first_call=3)
 
+    def stream(self):
+        """A small key-value task on the stream path. Returns (instance folder, stream file, operations)."""
+        inst = self.root / "instance"
+        if not inst.exists():
+            kv_write(str(inst), kv_generate(seed=1, records=8, records_per_chunk=4, value_words=4, queries=2))
+        stream = self.root / "sandbox" / "app" / "stream" / "chunks.jsonl"
+        stream.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(inst / "chunks.jsonl", stream)
+        n_ops = len(stream.read_text().splitlines())
+        saved = {k: os.environ.get(k) for k in ("CONTEXTBENCH_STREAM_PATH", "CONTEXTBENCH_STREAM_COUNT")}
+        os.environ.update(CONTEXTBENCH_STREAM_PATH=str(stream), CONTEXTBENCH_STREAM_COUNT=str(n_ops))
+        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+                                 for k, v in saved.items()])
+        return inst, stream, n_ops
+
+    def drop_batch(self, batch="0000"):
+        return reply("The batch is stored; drop it.", f"""python3 - <<'PY'
+import pathlib, re
+p = pathlib.Path('{self.ctx_file}'); t = p.read_text()
+p.write_text(re.sub(r'<<<SET-BATCH {batch}.*?END>>>', '[batch {batch} offloaded]', t, count=1, flags=re.S))
+PY""")
+
+    def save_and_drop_batch(self, box):
+        return reply("Save the batch, then drop it.", f"""python3 - <<'PY'
+import pathlib, re
+p = pathlib.Path('{self.ctx_file}'); t = p.read_text()
+m = re.search(r'<<<SET-BATCH 0000.*?END>>>', t, flags=re.S)
+pathlib.Path('{box}/kv.txt').write_text(m.group(0) + '\\n')
+p.write_text(t.replace(m.group(0), '[batch 0000 offloaded]', 1))
+PY""")
+
+    def test_memory_guard_refuses_to_drop_unsaved_task_data(self):
+        _, stream, n_ops = self.stream()
+        box = self.root / "sandbox" / "work"
+        box.mkdir()
+        watch = str(self.root / "sandbox")
+        ready = [reply(f"Next operation {i}.", "echo READY_FOR_NEXT_OP") for i in range(n_ops)]
+        kw = dict(cls="VersionedClmStream", instruction="# Key-Value Store - test\nStore and recall.", skill="none",
+                  ctxvc_disk=watch, ctxvc_check="guard")
+        self.run_agent([self.drop_batch(), self.save_and_drop_batch(box)] + ready, **kw)
+        self.assertIn("## Memory check", self.sent[0][0]["content"])
+        store, log = self.store(), self.store().log()
+        verdicts = [e for e in log if e.kind in ("apply", "reject")]
+        self.assertEqual([e.kind for e in verdicts], ["reject", "apply"])
+        self.assertEqual(verdicts[0].cause["check"], {"lost": 4, "saved": {}, "missing": 4, "blocked": True})
+        self.assertIn("edit NOT applied by the memory check", self.sent[1][-1]["content"])
+        self.assertNotIn("matched nothing", self.sent[1][-1]["content"])
+        # The refusal quoted one line back, so that line is still in the context and not lost.
+        check = verdicts[1].cause["check"]
+        self.assertEqual((check["missing"], check["blocked"], check["saved"]), (0, False, {f"{box}/kv.txt": check["lost"]}))
+        self.assertIn(f"are in files ({box}/kv.txt).]", self.sent[2][-1]["content"])
+        self.assertEqual(store.verify(), [])
+        self.assert_sent_matches_record(store, "main")
+
+        # A fork after the refused turn knows the task input delivered before it.
+        at = [e for e in log if e.step == 1][-1]
+        shutil.rmtree(box)
+        box.mkdir()
+        shutil.rmtree(self.root / "sandbox" / "state")
+        self.stream()
+        self.run_agent([self.save_and_drop_batch(box)] + ready, "trial2", **kw,
+                       ctxvc_dir=str(self.root / "trial" / "ctxvc"), ctxvc_fork=at.sha)
+        applied = next(e for e in store.log("cf/replay/0") if e.kind == "apply")
+        self.assertEqual(applied.cause["check"]["missing"], 0)
+        self.assertGreater(applied.cause["check"]["lost"], 0)
+
+    def test_memory_note_reports_what_an_edit_left_unsaved(self):
+        _, _, n_ops = self.stream()
+        ready = [reply(f"Next operation {i}.", "echo READY_FOR_NEXT_OP") for i in range(n_ops)]
+        self.run_agent([self.drop_batch()] + ready, cls="VersionedClmStream", skill="none",
+                       instruction="# Key-Value Store - test\nStore and recall.",
+                       ctxvc_disk=str(self.root / "sandbox"), ctxvc_check="note")
+        applied = next(e for e in self.store().log() if e.kind == "apply")
+        self.assertEqual(applied.cause["check"], {"lost": 4, "saved": {}, "missing": 4, "blocked": False})
+        self.assertIn("[memory check: this edit removed 4 lines the task gave you; 4 are in no file, for example `SET K",
+                      self.sent[1][-1]["content"])
+
+    def gets(self, inst):
+        rows = [json.loads(l) for l in (inst / "chunks.jsonl").read_text().splitlines()]
+        return [r["body"].split()[1] for r in rows if r["body"].startswith("GET ")]
+
+    def test_lookup_hint_points_to_where_the_line_went(self):
+        inst, _, n_ops = self.stream()
+        key = self.gets(inst)[0]
+        ready = lambda i: reply(f"Next operation {i}.", "echo READY_FOR_NEXT_OP")  # noqa: E731
+        look = reply("Find the value.", f"grep '^{key}=' /tmp/no-such-store.txt")
+        script = [self.drop_batch("0000"), ready(1), self.drop_batch("0001"), ready(2), look, ready(3), ready(4)]
+        self.run_agent(script, cls="VersionedClmStream", skill="none", instruction="# Key-Value Store - test\nStore and recall.",
+                       ctxvc_recall="true", ctxvc_hint="pointer")
+        self.assertIn("## Lookup check", self.sent[0][0]["content"])
+        note = self.sent[5][-1]["content"]
+        self.assertIn(f"[lookup check: {key} is not in this output, your context or your files.", note)
+        # The command it suggests prints the task's line, from the copy the sandbox holds.
+        sed = note.split("To print it: ")[1].rstrip("]").strip()
+        printed = subprocess.run(["/bin/bash", "-c", sed], capture_output=True, text=True).stdout.strip()
+        self.assertTrue(printed.startswith(f"SET {key} = "), printed)
+        looked = next(e for e in self.store().log() if e.actor == "model" and e.step == 5)
+        self.assertEqual(looked.cause["hint"][0]["key"], key)
+        self.assertEqual(looked.cause["hint"][0]["where"], "removed")
+        # Other commands that name no identifier, or whose output shows it, get no note.
+        self.assertNotIn("lookup check", self.sent[1][-1]["content"] + self.sent[3][-1]["content"])
+
+    def test_lookup_hint_names_the_file_that_holds_the_line(self):
+        inst, _, n_ops = self.stream()
+        key = self.gets(inst)[0]
+        box = self.root / "sandbox" / "work"
+        box.mkdir()
+        ready = lambda i: reply(f"Next operation {i}.", "echo READY_FOR_NEXT_OP")  # noqa: E731
+        save = lambda b: reply("Save every value I hold.", f"""python3 - <<'PY'
+import pathlib, re
+t = pathlib.Path('{self.ctx_file}').read_text()
+lines = [f"{{k}}={{v}}" for k, v in re.findall(r'^SET (K\\d+) = (.*)$', t, flags=re.M)]
+pathlib.Path('{box}/kv.txt').write_text("\\n".join(lines) + "\\n")
+PY""")  # noqa: E731
+        look = reply("Find the value.", f"grep '^SET {key} ' {box}/kv.txt")
+        script = [ready(0), save(1), self.drop_batch("0000"), self.drop_batch("0001"), ready(2), look, ready(3), ready(4)]
+        self.run_agent(script, cls="VersionedClmStream", skill="none", instruction="# Key-Value Store - test\nStore and recall.",
+                       ctxvc_recall="true", ctxvc_disk=str(self.root / "sandbox"), ctxvc_hint="quote")
+        note = self.sent[6][-1]["content"]
+        self.assertIn(f"[lookup check: {key} is not in this output, but {box}/kv.txt holds its line (line ", note)
+        # Saving wrote a file, so that command was storing, not looking up: no note.
+        self.assertNotIn("lookup check", self.sent[2][-1]["content"])
+
+    def test_lookup_hint_needs_recall(self):
+        self.stream()
+        with self.assertRaises(ForkError):
+            self.run_agent([], cls="VersionedClmStream", skill="none", ctxvc_hint="pointer")
+
+    def test_memory_check_needs_the_disk_record(self):
+        self.stream()
+        with self.assertRaises(ForkError):
+            self.run_agent([], cls="VersionedClmStream", skill="none", ctxvc_check="guard")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -61,6 +61,8 @@ harbor trial start -p <task_dir> -e docker -a ctxvc.clm:VersionedClmAgent -m ope
 |---|---|
 | `ctxvc_recall=true` | Removed context is copied into the sandbox, where the model can search it |
 | `ctxvc_disk=true` | Each commit also records the files the commands changed |
+| `ctxvc_hint=pointer` or `quote` | With `ctxvc_recall`: after a search that misses a task key, say where its line is now (a file the run wrote, or the removed copy) |
+| `ctxvc_check=guard` or `note` | With `ctxvc_disk`: an edit that would remove task data found in no file the run wrote is refused (`guard`), or its receipt says so (`note`) |
 | `ctxvc_dir=<trial>/ctxvc` with `ctxvc_fork=<commit>` | Continue from that commit on a new branch, with the context, harness state, sandbox and task stream restored |
 | `ctxvc_intervention=...` | Change the context at the fork: `revert`, `fold`, `receipt`, `drop:<regex>` or `module:function`. Omit it to resample. |
 
