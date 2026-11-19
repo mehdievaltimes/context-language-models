@@ -175,6 +175,23 @@ Measured speed: about 170 tokens per second reading and 15 per second writing.
 
 For a hosted model, export the provider's key in your own shell and pass `<provider>/<model-id>` as the model. No budget flags are needed, because the agent defaults to the paper's 32,768-token settings. This route has not been run.
 
+## Server setup (Linux, NVIDIA GPU)
+
+Not run on a GPU yet. Setup, the test suite and the task rebuild were checked on a fresh clone on the Mac (Python 3.14.7, where the pilots used 3.13.7). The model server and a trial on the server were not.
+
+```bash
+git clone <this repository> && cd ctxvc
+scripts/setup_server.sh                      # .venv from requirements.txt, upstream clones at the pinned commits
+. scripts/env.sh && python -m unittest discover -s tests -t .
+scripts/make_pilot_tasks.sh                  # kv-R180 seeds 42-44, identical to the pilots' tasks
+```
+
+- **Model server.** Install vLLM in its own environment, then `scripts/serve_vllm.sh` (the reference harness README's `vllm serve` command: tool calling on, `qwen3_coder` parser, `qwen3` reasoning parser, port 8008). It has not been run. The window must hold the context budget plus `max_tokens`.
+- **Run a trial.** `scripts/run_trial.sh <task_dir> openai/<served name> --agent-kwarg api_base=http://127.0.0.1:8008/v1 --agent-kwarg ctxvc_recall=true --agent-kwarg ctxvc_lookup=true ...`. At the paper's 32K budget use the benchmark's own tasks (`third_party/ContextBench/tasks/...`), not the 8K pilot tasks.
+- **Docker.** `scripts/env.sh` uses the Colima socket only if it exists, so a native Docker is left as it is. The user running Harbor needs access to it.
+- **Forks from the pilot runs** need the original history, which is not in the repository: copy `runs/trials/<trial>/ctxvc/` (20 MB for seed 44) to the same path on the server, for example with `rsync -a`. A fresh repeat on seed 42 or 43 needs nothing from `runs/`.
+- **Pins.** `requirements.txt` is the Mac environment frozen (Python 3.13.7, Harbor 0.16.1, litellm 1.109.1). The upstream commits are in `scripts/setup_server.sh`.
+
 ## The built-in testbed
 
 `ctxvc.harness` is a small testbed, not a reimplementation of the reference harness.
