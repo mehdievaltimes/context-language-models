@@ -290,3 +290,22 @@ The run can be continued from its head by a fork. The three commits where a look
 - **Answering failed on its own.** For each lookup the model ran `grep '^K…=' /app/kvstore.txt; echo READY_FOR_NEXT_OP`, which prints no ANSWER block, so even K00004, which was in its file, scored nothing. It never searched the removed copy, which held every lost value.
 
 Consequence: for this model, guarding the model's edits cannot raise the score. Rollbacks delete what a refused edit kept, and the model does not look where the data is. The next lever is at read time: when a search for a task identifier comes back empty, the history knows where that line went and the harness could say so.
+
+## 10. Lookup hint: the history says where a missing key went
+
+`ctxvc_hint=pointer` (see [reference.md](reference.md#lookup-hint-ctxvc_hintpointer-or-quote-needs-ctxvc_recall)). After a command that names a task key its output does not show, the harness says where that key's line is now: a file the run wrote, or the removed-context copy, with the `sed` command that prints the line.
+
+**One live run.** Trial `pilot-kv44-noskill-nudged-recall-disk-hint`: seed 44, the settings of section 3 plus `ctxvc_disk=true ctxvc_hint=pointer`, no guard. Score **0.83 (5 of 6 correct)**. The original seed-44 run and the guard run both scored 0.00. History verifies.
+
+| Lookup | What the model did | Result |
+|---|---|---|
+| K00134 | Searched `/tmp/kvstore.dat`, got nothing; the hint pointed to line 87 of `step-0009.txt` (removed by a rollback); it ran that `sed`, then printed the ANSWER block | correct |
+| K00004 | Answered from what it held | correct |
+| K00121 | No hint needed: searched `/tmp/.ctx_removed/` on its own (`grep -r`), then answered | correct |
+| K00029 | Same, on its own | correct |
+| K00075 | Found it in the copy on its own, then compacted its context instead of answering | missed |
+| K00122 | Searched its file, got nothing; the hint pointed to line 75 of `step-0009.txt`; it ran that `sed` and answered | correct |
+
+- **The hint fired twice and both times the model followed it.** After the first hint it searched the removed copy unprompted for the next lookups, which it had done in only 1 of the 4 earlier runs.
+- **Retention did not change.** Rollbacks still removed most batches (6 rollbacks, 2 applied edits). The data was in the removed copy, as in every earlier run; the difference is that the model was told where, at the moment its search missed.
+- **Limits:** one run, one seed, one model. The hint arm also adds a paragraph to the system prompt. A repeat on seeds 42 and 43, and paired forks from the commit where the first lookup arrives (hint on and off), are needed before calling it an effect.
