@@ -30,7 +30,10 @@ Events, in the order the harness produces them (step = index of the model call):
 RECALL (`ctxvc_recall=true`). Everything removed from the context, by a model
 edit or a rollback, is copied into a folder in the sandbox, one file per turn,
 and the system prompt says so. The copy is derived from the host history, so
-the model can damage its copy but not the record.
+the model can damage its copy but not the record. With `ctxvc_lookup=true` a small
+command, `lookup.py` (lookup.py in this package), sits beside the copy: `find` searches it,
+`show` prints part of a turn, `log` lists the removals. Its output is capped, and `find`
+says whether a line came from the task or tool output or from the model itself.
 
 REPLAY (`ctxvc_fork=<commit>`). Continue from the end of that commit's turn on a
 new branch `cf/<name>/<i>` of the same store, optionally after an intervention
@@ -75,6 +78,7 @@ import importlib
 import json
 import logging
 import re
+import shutil
 import textwrap
 import time
 from collections import Counter
@@ -100,6 +104,19 @@ RECALL_NOTE = """
 ## Removed context
 
 Anything removed from your context, by your own edits or by a rollback at the context limit, is kept in `{dir}/step-NNNN.txt` (one file per turn in which something was removed; `{dir}/LOG.txt` lists them, with the reason you gave for each edit). Text is kept as it was, except that a command you ran is shown one line per line and very long lines are wrapped. These files are outside your context and cost nothing until you read them, but whatever you print from them counts against your context. If you need something you deleted, search for that one thing and keep the output short, for example `grep -h 'pattern' {dir}/step-*.txt | sort -u | head -3`, and copy back only what you need."""
+
+LOOKUP_NOTE = """
+
+## Removed context
+
+Anything removed from your context, by your own edits or by a rollback at the context limit, is kept outside it in `{dir}`. Read it with `python3 {dir}/lookup.py`:
+
+- `find PATTERN` searches everything removed (a regular expression; `-i` ignores case, `-n N` shows N matches, `--given` skips lines you wrote yourself). Each match shows the file and line, whether the line came from the task or a tool's output (`given`) or from you (`wrote`), and the line.
+- `show STEP [FROM:TO]` prints a removed turn, or only those lines of it.
+- `log` lists every removal, with the reason you gave for each edit.
+
+What it prints counts against your context, so it prints little: search for one thing at a time. To get something back, print it and copy it where you need it (`python3 {dir}/lookup.py show 9 80:90 >> notes.txt`)."""
+LOOKUP_SCRIPT = Path(__file__).with_name("lookup.py")
 
 
 def _content(msg: dict) -> str:
@@ -278,7 +295,9 @@ class Recorder:
             base: dict[str, Any] = {"command": command, "exit": code}
             if self.recall_dir and self.recall_dir in command:
                 base["recall"] = True
-            hints = getattr(obs, "ctxvc_hint", None)
+                if f"{self.recall_dir}/lookup.py" in command:
+                    base["lookup"] = True
+            hints =getattr(obs, "ctxvc_hint", None)
             if hints:
                 base["hint"] = hints
             edited = rendered is not None and read_back is not None and read_back.strip() != rendered.strip()
@@ -382,7 +401,7 @@ class Removed:
     The model can read it with ordinary tools. Changing it changes only the copy.
     """
 
-    def __init__(self, store: Store, branch: str, host_dir: str | Path, sandbox_dir: str):
+    def __init__(self, store: Store, branch: str, host_dir: str | Path, sandbox_dir: str, lookup: bool = False):
         self.store, self.branch, self.sandbox_dir = store, branch, sandbox_dir
         self.host = Path(host_dir)
         self.host.mkdir(parents=True, exist_ok=True)
@@ -390,6 +409,9 @@ class Removed:
         self.log_file.write_text("# step | characters removed | removed by | file | why\n", encoding="utf-8")
         self.done = 0
         self.pending: set[Path] = {self.log_file}
+        if lookup:  # the model's command for reading the copy goes in beside it
+            shutil.copyfile(LOOKUP_SCRIPT, self.host / LOOKUP_SCRIPT.name)
+            self.pending.add(self.host / LOOKUP_SCRIPT.name)
         self.ready = False
 
     def _mirror(self, ev: Event) -> str:
@@ -712,6 +734,8 @@ def versioned(base: type) -> type:
                           the run has written (needs ctxvc_disk; ContextBench tasks).
       ctxvc_hint          pointer | quote: after a command whose output does not show a task
                           identifier it named, say where that task line is (needs ctxvc_recall).
+      ctxvc_lookup        true: put `lookup.py` (find, show, log) beside the removed-context copy and
+                          describe it in the system prompt in place of the grep recipe (needs ctxvc_recall).
     """
 
     stream_agent = hasattr(base, "cb_setup")  # a ContextBench agent: operations arrive from a stream
@@ -720,7 +744,8 @@ def versioned(base: type) -> type:
         def __init__(self, logs_dir: Path, *args: Any, ctxvc_dir: str | None = None, ctxvc_strict: Any = False,
                      ctxvc_recall: Any = False, ctxvc_fork: str | None = None, ctxvc_fork_branch: str = "main",
                      ctxvc_name: str = "replay", ctxvc_intervention: str | None = None, ctxvc_disk: Any = False,
-                     ctxvc_backfill: Any = False, ctxvc_check: str | None = None, ctxvc_hint: str | None = None, **kwargs: Any) -> None:
+                     ctxvc_backfill: Any = False, ctxvc_check: str | None = None, ctxvc_hint: str | None = None,
+                     ctxvc_lookup: Any = False, **kwargs: Any) -> None:
             super().__init__(logs_dir, *args, **kwargs)
             import clm_harness.clm_agent.harness as upstream
             from clm_harness.context_utils.context_string import render_editable
@@ -737,8 +762,11 @@ def versioned(base: type) -> type:
             roots = (["/"] if _flag(watch) or backfill and watch.lower() in ("", "false", "0", "no", "off", "none")
                      else [] if watch.lower() in ("", "false", "0", "no", "off", "none")
                      else [d for d in watch.split(":") if d])
-            note = RECALL_NOTE.format(dir=sandbox_dir)
-            check = str(ctxvc_check or "").strip().lower()
+            lookup = _flag(ctxvc_lookup)
+            if lookup and (not recall or backfill):
+                raise ForkError("ctxvc_lookup needs ctxvc_recall (the command reads the removed-context copy) and no backfill")
+            note = (LOOKUP_NOTE if lookup else RECALL_NOTE).format(dir=sandbox_dir)
+            check =str(ctxvc_check or "").strip().lower()
             check = "" if check in ("", "false", "0", "no", "off", "none") else check
             if check and (check not in CHECK_NOTE or not roots or backfill):
                 raise ForkError(f"ctxvc_check={ctxvc_check!r}: use note or guard, with ctxvc_disk on and no backfill")
@@ -810,7 +838,8 @@ def versioned(base: type) -> type:
                 self._ctxvc_was = disk_states(history)[-1]
                 if had:  # its commands could read the removed-context copy, so the rebuild provides it
                     self._ctxvc_removed = Removed(store, ctxvc_fork_branch,
-                                                  root / f"removed-rebuild-{branch.replace('/', '_')}", sandbox_dir)
+                                                  root / f"removed-rebuild-{branch.replace('/', '_')}", sandbox_dir,
+                                                  lookup="lookup.py" in original)
             else:
                 store, branch = open_store(root)
 
@@ -844,7 +873,7 @@ def versioned(base: type) -> type:
                 if start != state and not backfill:
                     self._rec._commit(start, protect, step=at.step, actor="researcher", kind="intervene",
                                       cause={**(cause or {}), "forked_from": at.sha})
-            removed = Removed(store, branch, root / f"removed-{tag}", sandbox_dir) if recall else None
+            removed = Removed(store, branch, root / f"removed-{tag}", sandbox_dir, lookup=lookup) if recall else None
             instrument(self._ctx, self._budget, self._rec, lambda: self._ctxvc_offset + self.n_lm_calls, removed,
                        custody=custody, guard=check == "guard", hint=hint or None)
 

@@ -75,6 +75,7 @@ The lead example for the paper may not be recall. It may be a self-written claim
    - A fork restores on that machine: the recorded commands re-run and every output matches.
    - The model can use what it is given. Measure how often it opens the removed copy or `LOG.txt` without being told to, and whether what it retrieves ends up in an answer. This is the open risk.
    - The same with Qwen3.6-27B, to see whether use of the tools depends on model size.
+   - Measure whether the model calls `lookup.py` (`ctxvc_lookup=true`) unprompted, against the folder and grep recipe, on the same forks. The command is built and tested with a scripted model; no real model has used it.
    - Repeat the lookup-hint pilot (`ctxvc_hint=pointer`, one run on seed 44 scored 5 of 6) on seeds 42 and 43, and run paired forks from the commit where the first lookup arrives, hint on and off. These run on a remote server, not the 16 GB laptop.
 2. **Interventions with a real model.** `revert` and `fold` are tested with a scripted model only. `fold` separates the parser's role change from the model's own edit (Q1).
 3. **A driver for paired replays.** It takes a store and a list of commits, launches the two arms n times each, scores them, and writes one table. `scripts/fork_pairs.sh` covers one commit with recall on and off.

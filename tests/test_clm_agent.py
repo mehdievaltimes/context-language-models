@@ -303,6 +303,37 @@ class RecallTest(AgentCase):
                                "Doc 7: the bridge opened in 1932 and carries six lanes.\n")
         self.assert_sent_matches_record(store, "main")
 
+    def test_lookup_command_reads_back_what_it_deleted(self):
+        d = self.removed_dir
+        script = self.forgetful_script() + [
+            reply("I need the bridge year again.", f"python3 {d}/lookup.py find 'bridge opened'"),
+            reply("Show that turn.", f"python3 {d}/lookup.py show 3"),
+            reply("Done.", SUBMIT),
+        ]
+        self.run_agent(script, ctxvc_recall=True, ctxvc_lookup=True, **self.BASE)
+        store, log = self.store(), self.store().log()
+        prompt = store.read("main", PINNED)
+        self.assertIn(f"python3 {d}/lookup.py", prompt)
+        self.assertNotIn("grep -h", prompt)  # the lookup paragraph replaces the grep recipe
+        final = json.loads(store.read("main", MESSAGES))
+        found = next(m["content"] for m in final if m["role"] == "tool" and "lookup.py" not in m["content"] and "step-0003.txt:" in m["content"])
+        self.assertTrue(found.startswith("step-0003.txt:3  given  Doc 7: the bridge opened in 1932 and carries six lanes."))
+        shown = next(m["content"] for m in final if m["role"] == "tool" and m["content"].startswith("# removed at step 3 by your edit"))
+        self.assertIn("Doc 7: the bridge opened in 1932", shown)
+        uses = [e.step for e in log if e.actor == "model" and e.kind == "exec" and e.cause.get("lookup")]
+        self.assertEqual(uses, [4, 5])
+        self.assertTrue(all(e.cause.get("recall") for e in log if e.step in (4, 5) and e.kind == "exec"))
+        self.assert_sent_matches_record(store, "main")
+
+    def test_lookup_needs_recall(self):
+        with self.assertRaises(ForkError):
+            self.run_agent([], ctxvc_lookup=True, **self.BASE)
+
+    def test_lookup_off_leaves_the_grep_recipe_and_no_script(self):
+        self.run_agent(self.forgetful_script() + [reply("Done.", SUBMIT)], ctxvc_recall=True, **self.BASE)
+        self.assertIn("grep -h", self.store().read("main", PINNED))
+        self.assertFalse((self.removed_dir / "lookup.py").exists())
+
     def test_rollback_losses_are_recoverable_too(self):
         d = self.removed_dir
         big = [reply(f"Read chunk {i}.", f"python3 -c \"print('chunk {i}: ' + 'lorem ipsum ' * 150)\"") for i in range(6)]

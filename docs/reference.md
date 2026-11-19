@@ -35,6 +35,25 @@ Everything removed from the context, by the model's edits or by a rollback, is c
 - The copy is rebuilt from the host history. The model can damage its copy but not the record.
 - A command that names the folder is flagged (`cause.recall`), so recall use is a query.
 
+### Lookup command (`ctxvc_lookup=true`, needs `ctxvc_recall`)
+
+`lookup.py` is put beside the copy, and the system prompt describes it in place of the `grep` recipe. It uses only the standard library and reads the copy, so it works in any container with `python3`. It writes nothing.
+
+```
+python3 /tmp/.ctx_removed/lookup.py find PATTERN [-i] [-n N] [--given] [-c CHARS]
+python3 /tmp/.ctx_removed/lookup.py show STEP [FROM:TO] [-c CHARS]
+python3 /tmp/.ctx_removed/lookup.py log [-c CHARS]
+```
+
+- **`find`** matches a regular expression (a pattern that is not one is searched literally) against every removed line. Each match prints as `step-0021.txt:38  given  <line>`. `given` means the line sat in a task or tool-output turn, `wrote` that it sat in a turn the model wrote. Given lines come first, repeats are shown once, and `--given` leaves the model's own statements out. A search that finds nothing says how many lines it searched and that the text may still be in the context or in a file.
+- **`show`** prints a removed turn, or lines `FROM:TO` of it, as raw text so it can be redirected into a file. Notices go to stderr.
+- **`log`** is `LOG.txt` with each reason cut to 100 characters.
+- **Output is capped** at 1,600 characters (`-c` changes it) and each line at 240, with a note saying what was left out. The cap exists because what a command prints counts against the context: in one recorded run a search printed 4,600 characters and a rollback dropped the turn.
+- **Restoring is printing.** The text arrives at the end of the context as a new observation, so the context before it, and its cache, are untouched.
+- **Record:** a command that runs it is flagged `cause.lookup` as well as `cause.recall`.
+
+Over the recorded runs (no model), `find '^SET K… ='` returned the exact delivered line, checksum included, for all ten lost keys of seeds 42, 43 and 44, in 216 to 222 characters each (438 for K00118, whose line the model had also typed into a command, marked `wrote`). Whether Qwen calls it unprompted is not yet measured.
+
 ## Disk (`ctxvc_disk=true`)
 
 After every command the sandbox is scanned for files that changed, and the commit carries them under `disk/`.
