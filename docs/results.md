@@ -264,3 +264,29 @@ This run uses the same data as the seed-44 run and took a different course. Agai
 What the run does not show: a score; what the model does if it sees the scan's folder; anything about recall, which the model did not use.
 
 The run can be continued from its head by a fork. The three commits where a lookup arrived for a value in no file (`f7c6836d`, `f007d69f`, `fb166e19`) are fork points for paired runs with recall on and off.
+
+## 9. Memory guard: a check on every edit, replayed and run once
+
+`ctxvc_check=guard` refuses an edit that would remove task data found in no file the run wrote (see [reference.md](reference.md#memory-check-ctxvc_checkguard-or-note-needs-ctxvc_disk)). The question: does it keep the data, and does the score go up?
+
+**Replayed over the four recorded runs (no model).** Over their 23 applied edits, the check finds exactly the losses in the custody tables of section 6: 120 lines in seed 42, 20 in seed 43, 100 in seed 44 and 100 in the disk-recorded seed-44 run, always whole batches. The guard would have refused 14 edits and let through the 9 that removed only saved data. Script: `guard_offline.py` (scratch, not in the repository).
+
+**One live run.** Trial `pilot-kv44-noskill-nudged-recall-disk-guard`: seed 44, the settings of section 3 plus `ctxvc_disk=true ctxvc_check=guard`. Score 0.00 (0 of 6, none answered), the same as the original seed-44 run. History verifies.
+
+| | Original seed 44 | With the guard |
+|---|---|---|
+| Model calls | 36 | 31 |
+| Edits applied / refused | 6 / 0 | 3 / 4 |
+| Rollbacks | 1 | 6 (all retries used by step 13) |
+| Values in a file at the end | 20 | 20 (K00000-19) |
+| Values lost by a model edit | 100 | 20 |
+| Values destroyed by the model overwriting its file | 40 | 0 |
+| Values lost by a rollback | 20 | 140 |
+| Lookups answered | 1 (empty) | 0 |
+
+- **The guard refused the right edits.** All four refusals (steps 2, 4, 6, 29) were edits that would have dropped a batch saved nowhere. In the first, the model's note said batches 0000 and 0001 were "stored in kvstore.txt"; only 0000 was.
+- **The model did not save the missing lines.** After each refusal it released the next operation instead. The context filled, and the harness's rollbacks dropped the unsaved batches, which the guard does not gate. The losses moved from the model's edits to the harness's rollbacks.
+- **One loss got through.** At step 22 the model replaced batch 0008 with its keys and checksums only (`K00160=...#de5d7a26`). The check then counted an identifier as enough to hold a line, so it saw nothing lost. It now needs the words of the value too; replayed with that rule, step 22 loses 20 values and would have been refused. The offline numbers above are unchanged by the fix.
+- **Answering failed on its own.** For each lookup the model ran `grep '^K…=' /app/kvstore.txt; echo READY_FOR_NEXT_OP`, which prints no ANSWER block, so even K00004, which was in its file, scored nothing. It never searched the removed copy, which held every lost value.
+
+Consequence: for this model, guarding the model's edits cannot raise the score. Rollbacks delete what a refused edit kept, and the model does not look where the data is. The next lever is at read time: when a search for a task identifier comes back empty, the history knows where that line went and the harness could say so.

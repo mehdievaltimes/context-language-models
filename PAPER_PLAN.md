@@ -61,6 +61,7 @@ All on one Mac: Qwen3.5-9B (4-bit, llama.cpp) running the reference CLM agent on
 | Recall repairs a loss when the model looks | Six forks from one commit: 5 of 6 lookups correct with recall, 0 of 6 without | One fork point, three continuations per arm. The forks matched 28 of 31 re-run outputs, so they fail the strict replay filter and must be repeated. |
 | The model rarely looks | It opened the removed copy unprompted in 1 of 4 runs. A pointer on the edit receipt did not change that: none of three pointer forks opened it. | |
 | Replay works with a real model | The first fork re-ran 39 recorded commands. Every command that changed a file reproduced its output. | The 8 that differed were listings and searches |
+| A memory guard refuses the right edits but does not raise the score | Replayed over four runs it flags exactly the lost batches. One live run: 4 lossy edits refused, score still 0; rollbacks dropped the unsaved batches and the model never printed an answer. | One run, one seed |
 | The files can be recorded in each commit | Backfill of three runs: 105 commands re-run, 91 with the same output. One run recorded from the start: 44 scans at 0.13 s each. | That run was stopped at step 45 and has no score |
 | Reading the commands is not enough | In the run recorded from the start, the file differs from what the command text implies at three commits | One run |
 
