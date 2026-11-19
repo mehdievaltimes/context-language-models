@@ -35,6 +35,8 @@ The demo prints the paths of two stores. Read one with `python3 -m ctxvc` follow
 | `verify <store>` | That the history is intact |
 | `export <store> out.jsonl` | One training sample per turn |
 
+A Harbor trial can also be written in RevBench's trajectory format (metadata JSON plus a Claude-Code-style trace, edits and rollbacks as `compact_boundary` events): `python3 -m ctxvc.revbench runs/trials/<trial> <out_dir>`.
+
 ## In Python
 
 | Question | Call |

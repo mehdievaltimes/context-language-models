@@ -802,6 +802,30 @@ PY""")  # noqa: E731
         # Saving wrote a file, so that command was storing, not looking up: no note.
         self.assertNotIn("lookup check", self.sent[2][-1]["content"])
 
+    def test_revbench_trace_of_a_recorded_run(self):
+        from ctxvc.revbench import trace
+        _, _, n_ops = self.stream()
+        ready = [reply(f"Next operation {i}.", "echo READY_FOR_NEXT_OP") for i in range(n_ops)]
+        self.run_agent([self.drop_batch("0000")] + ready, cls="VersionedClmStream", skill="none",
+                       instruction="# Key-Value Store - test\nStore and recall.")
+        events = trace(self.store(), model="fake-model")
+        self.assertEqual((events[0]["type"], events[0]["subtype"]), ("system", "init"))
+        blocks = [b for ev in events if ev["type"] == "assistant" for b in ev["message"]["content"]]
+        uses = [b["id"] for b in blocks if b["type"] == "tool_use"]
+        results = [b["tool_use_id"] for ev in events if ev["type"] == "user" for b in ev["message"]["content"]
+                   if b.get("type") == "tool_result"]
+        self.assertEqual(len(uses), len(self.sent))  # one command per model call
+        self.assertEqual(results, uses)  # every output answers the command before it
+        kinds = [ev.get("subtype") for ev in events if ev["type"] == "system"]
+        self.assertEqual(kinds.count("compact_boundary"), 1)  # the one applied edit
+        # The edit's marker follows its own turn's command and precedes that command's output.
+        i = next(i for i, ev in enumerate(events) if ev.get("subtype") == "compact_boundary")
+        self.assertEqual(events[i - 1].get("subtype"), "ctxvc_edit")  # the file as the model left it
+        self.assertEqual(events[i - 2]["message"]["content"][0]["type"], "tool_use")
+        self.assertEqual(events[i + 1]["message"]["content"][0]["type"], "tool_result")
+        ops = [ev for ev in events if ev["type"] == "user" and ev["ctxvc"]["event"] == "user/append"]
+        self.assertEqual(len(ops), n_ops + 1)  # the task statement and every operation
+
     def test_lookup_hint_needs_recall(self):
         self.stream()
         with self.assertRaises(ForkError):
