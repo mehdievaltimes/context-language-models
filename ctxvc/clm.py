@@ -69,6 +69,11 @@ an identifier the task gave (a key, say) and its output does not show it, and th
 line naming it is no longer in the context, the harness says where that line is: in a
 file the run wrote (needs DISK), or in the removed-context copy, with the `sed` command
 that prints it (`pointer`) or the line itself (`quote`).
+
+GIT (`ctxvc_git=true`). Every version of the editable context is also a commit of a second
+git repository, derived from the record and copied into the sandbox (see History), and the
+system prompt says how to search it with ordinary git (`log -S`, `show`). It needs git in
+the task image (scripts/make_git_image.sh). A command that reads it is flagged `cause.history`.
 """
 
 from __future__ import annotations
@@ -78,7 +83,10 @@ import importlib
 import json
 import logging
 import re
+import shlex
 import shutil
+import subprocess
+import tarfile
 import textwrap
 import time
 from collections import Counter
@@ -118,6 +126,18 @@ Anything removed from your context, by your own edits or by a rollback at the co
 What it prints counts against your context, so it prints little: search for one thing at a time. To get something back, print it and copy it where you need it (`python3 {dir}/lookup.py show 9 80:90 >> notes.txt`)."""
 LOOKUP_SCRIPT = Path(__file__).with_name("lookup.py")
 
+HISTORY_NOTE = """
+
+## Context history
+
+Every version of your context is kept outside it, as commits in a git repository at `{dir}`. Each commit is one change to your context, saved as the file `context.txt`, and its message gives the step and what made the change: new task input, the output of a command, your own edit (with the reason you gave), or a rollback at the context limit. Reading it costs nothing until you print something, and whatever you print counts against your context, so search for one thing at a time and keep the output short:
+
+- `git -C {dir} log -p -S 'TEXT' | grep -m3 'TEXT'` prints the lines holding TEXT as they entered (`+`) or left (`-`) your context, newest first.
+- `git -C {dir} log --oneline -S 'TEXT'` lists the commits where TEXT entered or left it, and `git -C {dir} show COMMIT~1:context.txt | grep -m3 'TEXT'` prints it as it was just before COMMIT.
+- `git -C {dir} log --oneline -10` lists the latest changes.
+
+Never print a whole version of `context.txt`. To keep something you find, copy just that line where you need it."""
+
 
 def _content(msg: dict) -> str:
     c = msg.get("content")
@@ -156,9 +176,9 @@ class Recorder:
     def __init__(self, store: Store, staging: str | Path, render: Callable[[Messages, int], str], *,
                  branch: str = "main", strict: bool = False, state: Callable[[], dict] | None = None,
                  recall_dir: str | None = None, is_task_input: Callable[[dict], bool] | None = None,
-                 disk: DiskWatch | None = None):
+                 disk: DiskWatch | None = None, history_dir: str | None = None):
         self.store, self.render, self.branch, self.strict = store, render, branch, strict
-        self.state, self.recall_dir, self.disk = state, recall_dir, disk
+        self.state, self.recall_dir, self.disk, self.history_dir = state, recall_dir, disk, history_dir
         # True for a user-role message that is task input (e.g. a benchmark's next operation)
         # rather than a harness notice. Such messages are committed as user/append.
         self.is_task_input = is_task_input or (lambda m: False)
@@ -297,6 +317,8 @@ class Recorder:
                 base["recall"] = True
                 if f"{self.recall_dir}/lookup.py" in command:
                     base["lookup"] = True
+            if self.history_dir and self.history_dir in command:
+                base["history"] = True
             hints =getattr(obs, "ctxvc_hint", None)
             if hints:
                 base["hint"] = hints
@@ -467,6 +489,156 @@ class Removed:
         self.pending.clear()
 
 
+# ------------------------------------------------------------------ history
+
+HISTORY_FILE = "context.txt"
+_HISTORY_AUTHOR = b"ctxvc <ctxvc@localhost>"
+
+
+def readable_context(text: str) -> str:
+    """The context as the history repository stores it: every line as the removed copy shows it."""
+    lines = [short for line in text.splitlines() for short in _readable(line)]
+    return "\n".join(lines) + "\n" if lines else ""
+
+
+def _lines_gone(before: str, after: str) -> int:
+    """Lines of text that left the context. Turn headers do not count: an edit relabels tool turns."""
+    a, b = before.splitlines(), after.splitlines()
+    return sum(1 for tag, i1, i2, _, _ in SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+               if tag in ("delete", "replace") for i in range(i1, i2) if a[i].strip() and not _HEADER.match(a[i]))
+
+
+def _first_line(text: Any, n: int = 60) -> str:
+    s = str(text or "").strip()
+    first = s.splitlines()[0] if s else ""
+    return first[:n] + ("..." if len(first) > n or "\n" in s else "")
+
+
+class History:
+    """The versions of the context, as a git repository inside the sandbox (`ctxvc_git=true`).
+
+    The record (store.py) is a git repository too, but it holds the harness's bookkeeping and must
+    stay out of the model's reach. This is a second repository derived from it: one commit per change
+    to the editable context, holding one file, `context.txt` (the context as the model saw it, each
+    line as the removed copy shows it), with a message giving the step, what made the change and, for
+    the model's own edits, the reason it gave. The model reads it with ordinary git, for example
+    `git -C <dir> log -p -S 'K00134' | grep -m3 'K00134'`.
+
+    Rebuilt from the host record each turn, so it also covers the turns before a fork. The copy in
+    the sandbox grows by one pack per turn; the model can damage it but not the record.
+    """
+
+    def __init__(self, store: Store, branch: str, host_dir: str | Path, sandbox_dir: str):
+        self.store, self.branch, self.sandbox_dir = store, branch, sandbox_dir
+        self.host = Path(host_dir)
+        if self.host.exists():  # derived data: a stale copy would put old commits under new ones
+            shutil.rmtree(self.host)
+        self.host.mkdir(parents=True)
+        self._git("init", "-q", "--bare", "--template=", "--initial-branch=main")
+        self._git("config", "gc.auto", "0")
+        self.done = 0  # events of the branch already looked at
+        self.commits = 0
+        self.last: str | None = None  # context.txt of the newest commit
+        self.reason: str | None = None  # the model's reasoning on the edit whose verdict comes next
+        self.sent: dict[str, tuple[int, int]] = {}  # file in the repository -> (size, mtime) last uploaded
+        self.ready = False
+
+    def _git(self, *args: str, input: bytes | None = None) -> bytes:
+        env = Store._base_env()
+        env["GIT_DIR"] = str(self.host)
+        r = subprocess.run(["git", *args], input=input, capture_output=True, env=env, cwd=self.host)
+        if r.returncode != 0:
+            raise RuntimeError(f"git {' '.join(args[:2])} failed: {r.stderr.decode(errors='replace').strip()}")
+        return r.stdout
+
+    def _message(self, e: Event, before: str, after: str) -> str:
+        c, what, body = e.cause or {}, "", ""
+        if e.kind == "apply":
+            what, body = "your edit", f"Reason you gave: {_why(self.reason)}"
+        elif e.kind == "rollback":
+            what = "rollback at the context limit (the harness dropped the newest turns)"
+        elif e.actor == "user":
+            what = "new task input" if c.get("source") == "task stream" else "task"
+        elif e.actor == "model" and e.kind == "append":
+            what = f"your turn: {_first_line(c.get('command'))}" if c.get("command") else "your turn"
+        elif e.actor == "tool":
+            what = f"output of: {_first_line(c.get('command'))}"
+        elif e.actor == "harness" and e.kind in ("remind", "append"):
+            what = f"harness notice: {_first_line(c.get('note'))}"
+        elif e.actor == "system":
+            what = "start"
+        else:
+            what = "context changed by the harness"
+        gone = _lines_gone(before, after) if e.kind not in ("append", "remind", "init") else 0
+        subject = f"step {e.step}: {what}" + (f" ({gone} line{'s' if gone > 1 else ''} removed)" if gone else "")
+        return subject + (f"\n\n{body}" if body else "") + "\n"
+
+    def update(self, limit: int | None = None) -> int:
+        """Commit the context's changes on the whole branch, or on its first `limit` events. Returns how many."""
+        events = self.store.log(self.branch)[:limit]
+        out = bytearray()
+        n = 0
+        for e in events[self.done:]:
+            if e.actor == "model" and e.kind == "edit":  # the file as the model left it; the verdict comes next
+                self.reason = e.thought
+                continue
+            sha = e.files.get(MIRROR)
+            text = readable_context(self.store.text(sha)) if sha else ""
+            if text == self.last:
+                continue
+            msg, data = self._message(e, self.last or "", text).encode(), text.encode()
+            when = b"%d +0000" % int(e.time or 0)
+            out += b"commit refs/heads/main\n"
+            out += b"author " + _HISTORY_AUTHOR + b" " + when + b"\n"
+            out += b"committer " + _HISTORY_AUTHOR + b" " + when + b"\n"
+            out += b"data %d\n" % len(msg) + msg + b"\n"
+            if n == 0 and self.commits:  # continue the branch already in the repository
+                out += b"from refs/heads/main^0\n"
+            out += f"M 100644 inline {HISTORY_FILE}\n".encode() + b"data %d\n" % len(data) + data + b"\n"
+            self.last = text
+            n += 1
+        self.done = max(self.done, len(events))
+        if n:
+            self._git("fast-import", "--quiet", input=bytes(out))
+            self.commits += n
+        return n
+
+    def changed_files(self) -> list[Path]:
+        """Files of the host repository that the sandbox's copy does not have yet."""
+        out = []
+        for p in sorted(self.host.rglob("*")):
+            if p.is_file():
+                st = p.stat()
+                if self.sent.get(str(p.relative_to(self.host))) != (st.st_size, st.st_mtime_ns):
+                    out.append(p)
+        return out
+
+    async def sync(self, environment: Any, limit: int | None = None) -> None:
+        self.update(limit)
+        dest = shlex.quote(self.sandbox_dir)
+        if not self.ready:
+            await environment.exec(command=f"mkdir -p {dest}", timeout_sec=10)
+            self.ready = True
+        files = self.changed_files()
+        if not files:
+            return
+        bundle = self.host.parent / f"{self.host.name}.upload.tar"
+        with tarfile.open(bundle, "w") as tar:
+            for p in files:
+                tar.add(p, arcname=str(p.relative_to(self.host)), recursive=False)
+        try:
+            await environment.upload_file(str(bundle), f"{self.sandbox_dir}/.incoming.tar")
+            r = await environment.exec(command=f"cd {dest} && tar -xf .incoming.tar --no-same-owner && rm -f .incoming.tar",
+                                       timeout_sec=60)
+            if getattr(r, "return_code", 0) != 0:
+                raise RuntimeError(f"could not unpack the history copy: {(getattr(r, 'stderr', '') or '')[:200]}")
+        finally:
+            bundle.unlink(missing_ok=True)
+        for p in files:
+            st = p.stat()
+            self.sent[str(p.relative_to(self.host))] = (st.st_size, st.st_mtime_ns)
+
+
 async def _watch(rec: Recorder, environment: Any, scan: bool = True) -> dict | None:
     """Bring the record of the sandbox's files up to date. A failure is a gap, not a crash."""
     disk = rec.disk
@@ -515,7 +687,7 @@ def _lookups(custody: Custody, command: str, obs: Any, seen: dict, rec: Recorder
 
 def instrument(ctx_env: Any, budget: Any, rec: Recorder, step: Callable[[], int],
                removed: Removed | None = None, custody: Custody | None = None, guard: bool = False,
-               hint: str | None = None) -> None:
+               hint: str | None = None, history: History | None = None) -> None:
     """Wrap a ContextEnv and a BudgetController in place so every context event reaches `rec`.
 
     `step` returns the index of the current model call (ClmAgent.n_lm_calls). With `custody`
@@ -569,6 +741,14 @@ def instrument(ctx_env: Any, budget: Any, rec: Recorder, step: Callable[[], int]
                     raise
                 rec.gaps += 1
                 log.exception("ctxvc: could not refresh the removed-context copy")
+        if history is not None:
+            try:
+                await history.sync(environment)
+            except Exception:
+                if rec.strict:
+                    raise
+                rec.gaps += 1
+                log.exception("ctxvc: could not refresh the context history")
         await _watch(rec, environment, scan=False)  # the starting point, if nothing set it earlier
         obs = await do_step(command, messages, environment=environment, pending=pending)
         # What the command left on the disk goes into this turn's commits.
@@ -736,6 +916,9 @@ def versioned(base: type) -> type:
                           identifier it named, say where that task line is (needs ctxvc_recall).
       ctxvc_lookup        true: put `lookup.py` (find, show, log) beside the removed-context copy and
                           describe it in the system prompt in place of the grep recipe (needs ctxvc_recall).
+      ctxvc_git           true: keep every version of the context as commits of a git repository in the
+                          sandbox, and describe in the system prompt how to search it with git
+                          (needs git in the task image: scripts/make_git_image.sh).
     """
 
     stream_agent = hasattr(base, "cb_setup")  # a ContextBench agent: operations arrive from a stream
@@ -745,7 +928,7 @@ def versioned(base: type) -> type:
                      ctxvc_recall: Any = False, ctxvc_fork: str | None = None, ctxvc_fork_branch: str = "main",
                      ctxvc_name: str = "replay", ctxvc_intervention: str | None = None, ctxvc_disk: Any = False,
                      ctxvc_backfill: Any = False, ctxvc_check: str | None = None, ctxvc_hint: str | None = None,
-                     ctxvc_lookup: Any = False, **kwargs: Any) -> None:
+                     ctxvc_lookup: Any = False, ctxvc_git: Any = False, **kwargs: Any) -> None:
             super().__init__(logs_dir, *args, **kwargs)
             import clm_harness.clm_agent.harness as upstream
             from clm_harness.context_utils.context_string import render_editable
@@ -766,6 +949,11 @@ def versioned(base: type) -> type:
             if lookup and (not recall or backfill):
                 raise ForkError("ctxvc_lookup needs ctxvc_recall (the command reads the removed-context copy) and no backfill")
             note = (LOOKUP_NOTE if lookup else RECALL_NOTE).format(dir=sandbox_dir)
+            git = _flag(ctxvc_git)
+            if git and backfill:
+                raise ForkError("ctxvc_git takes no backfill: a backfill repeats the run as it was")
+            history_dir = str(ctx_parent / ".ctx_history.git")
+            history_note = HISTORY_NOTE.format(dir=history_dir)
             check =str(ctxvc_check or "").strip().lower()
             check = "" if check in ("", "false", "0", "no", "off", "none") else check
             if check and (check not in CHECK_NOTE or not roots or backfill):
@@ -782,6 +970,8 @@ def versioned(base: type) -> type:
             self._ctxvc_backfill: tuple[Store, list[Event], str] | None = None
             self._ctxvc_was: dict[str, str] | None = None  # the sandbox's recorded files at the fork point
             self._ctxvc_removed: Removed | None = None  # the removed-context copy of the run being rebuilt
+            self._ctxvc_history: History | None = None  # the history repository of the run being rebuilt
+            self._ctxvc_git = git
             start: Messages | None = None
             cause: dict | None = None
             saved: dict = {}
@@ -797,12 +987,13 @@ def versioned(base: type) -> type:
                 # Bring the recall and memory-check paragraphs of the pinned prompt in line with this
                 # run: add them, replace an older wording, or take them out when off for this fork.
                 original, mark = _content(start[0]), "\n\n## Removed context"
-                system = original
+                had_history = history_note in original
+                system = original.replace(history_note, "")
                 for paragraph in (*CHECK_NOTE.values(), *HINT_NOTE.values()):
                     system = system.replace(paragraph, "")
                 had = mark in system
                 with_recall = system.split(mark)[0] + (note if recall else "")
-                wanted = with_recall + memory
+                wanted = with_recall + memory + (history_note if git else "")
                 if wanted != original:
                     start = copy.deepcopy(start)
                     start[0]["content"] = wanted
@@ -811,6 +1002,8 @@ def versioned(base: type) -> type:
                         cause["recall"] = ("updated" if had else "enabled") if recall else "disabled"
                     if "".join(q for q in (*CHECK_NOTE.values(), *HINT_NOTE.values()) if q in original) != memory:
                         cause["memory"] = {"check": check or None, "hint": hint or None}
+                    if had_history != git:
+                        cause["history"] = "enabled" if git else "disabled"
                 history = store.log(ctxvc_fork_branch)
                 history = history[: next(i for i, e in enumerate(history) if e.sha == at.sha) + 1]
                 if custody is not None:  # the task input delivered before the fork
@@ -840,6 +1033,9 @@ def versioned(base: type) -> type:
                     self._ctxvc_removed = Removed(store, ctxvc_fork_branch,
                                                   root / f"removed-rebuild-{branch.replace('/', '_')}", sandbox_dir,
                                                   lookup="lookup.py" in original)
+                if had_history:  # its commands could read the history repository, so the rebuild provides it
+                    self._ctxvc_history = History(store, ctxvc_fork_branch,
+                                                  root / f"history-rebuild-{branch.replace('/', '_')}", history_dir)
             else:
                 store, branch = open_store(root)
 
@@ -862,11 +1058,13 @@ def versioned(base: type) -> type:
             # Left out of the scan: kernel folders, Harbor's log mounts (written from the host),
             # and the harness's own working folders.
             disk = DiskWatch(store, root / f"disk-{tag}", roots=roots, scratch=str(ctx_parent / ".ctx_disk"),
-                             prune=["/logs", self._ctx.paths.ctx_dir, upstream._STATE_DIR, sandbox_dir]) if roots else None
+                             prune=["/logs", self._ctx.paths.ctx_dir, upstream._STATE_DIR, sandbox_dir,
+                                    history_dir]) if roots else None
             self._rec = Recorder(store, root / f"staging-{tag}", render_editable, branch=branch,
                                  strict=_flag(ctxvc_strict) or backfill, state=self._harness_state,
                                  recall_dir=sandbox_dir if recall else None, disk=disk,
-                                 is_task_input=lambda m: m.get("role") == "user" and _content(m) in stream_texts)
+                                 is_task_input=lambda m: m.get("role") == "user" and _content(m) in stream_texts,
+                                 history_dir=history_dir if git else None)
             if ctxvc_fork:
                 self._rec.task_steps = int(saved.get("task_steps", 0))
                 self._rec.last = copy.deepcopy(state)
@@ -874,8 +1072,9 @@ def versioned(base: type) -> type:
                     self._rec._commit(start, protect, step=at.step, actor="researcher", kind="intervene",
                                       cause={**(cause or {}), "forked_from": at.sha})
             removed = Removed(store, branch, root / f"removed-{tag}", sandbox_dir, lookup=lookup) if recall else None
+            history = History(store, branch, root / f"history-{tag}", history_dir) if git else None
             instrument(self._ctx, self._budget, self._rec, lambda: self._ctxvc_offset + self.n_lm_calls, removed,
-                       custody=custody, guard=check == "guard", hint=hint or None)
+                       custody=custody, guard=check == "guard", hint=hint or None, history=history)
 
             opening = self._resume.replay
 
@@ -884,8 +1083,8 @@ def versioned(base: type) -> type:
                 if start is not None:
                     return copy.deepcopy(start)
                 out = opening(messages, **kw)
-                if recall or memory:
-                    extra = (note if recall else "") + memory
+                if recall or memory or git:
+                    extra = (note if recall else "") + memory + (history_note if git else "")
                     out[0] = {**out[0], "content": _content(out[0]) + extra}
                 return out
 
@@ -943,6 +1142,11 @@ def versioned(base: type) -> type:
 
         async def _prepare_sandbox(self, environment: Any) -> None:
             """Once the task's own setup is over: note the disk's starting point, then rebuild if forking."""
+            if self._ctxvc_git or self._ctxvc_history is not None:
+                found = await environment.exec(command="command -v git", timeout_sec=10)
+                if getattr(found, "return_code", 1) != 0:
+                    raise RuntimeError("ctxvc_git needs git in the sandbox: build the image with "
+                                       "scripts/make_git_image.sh and package the tasks with IMAGE=ctxvc-git:3.12-slim")
             await _watch(self._rec, environment, scan=False)
             if self._ctxvc_backfill:
                 await self._backfill(environment)
@@ -970,6 +1174,8 @@ def versioned(base: type) -> type:
             """
             if self._ctxvc_removed is not None:  # the removed-context copy as it stood before this command
                 await self._ctxvc_removed.sync(environment, limit=index)
+            if self._ctxvc_history is not None:  # the same for the history repository
+                await self._ctxvc_history.sync(environment, limit=index)
             self._ctx.host_mirror.write_text(mirror, encoding="utf-8")
             await environment.upload_file(str(self._ctx.host_mirror), self._ctx.paths.ctx_file)
             began = time.monotonic()
@@ -994,6 +1200,9 @@ def versioned(base: type) -> type:
             if self._ctxvc_removed is not None and self._ctxvc_removed.ready and not rec.recall_dir:
                 # This arm runs without recall: the copy was there for the rebuild only.
                 await environment.exec(command=f"rm -rf {self._ctxvc_removed.sandbox_dir}", timeout_sec=30)
+            if self._ctxvc_history is not None and self._ctxvc_history.ready:
+                # Built for the rebuild only. With ctxvc_git on, this run's own copy is sent whole at its first step.
+                await environment.exec(command=f"rm -rf {shlex.quote(self._ctxvc_history.sandbox_dir)}", timeout_sec=30)
             cause = {"note": "sandbox rebuilt by re-running the recorded commands",
                      "commands": len(self._ctxvc_plan), "outputs_matched": matched,
                      "steps_with_different_output": differed[:100]}

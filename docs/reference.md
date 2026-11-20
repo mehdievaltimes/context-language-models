@@ -98,6 +98,20 @@ The same record, used at read time. After a command that names a task identifier
 
 Replayed over the five recorded seed-42, 43 and 44 runs, it fires on 27 commands (34 identifiers before the cap of three per command). Each lookup that came back empty in seed 44 gets a hint (K00134 three times, K00004, K00121, K00029, K00075), each pointing to the exact line in the removed copy. In seed 43 it points to the file line the model's search missed because of a format change (K00118).
 
+## Git history (`ctxvc_git=true`)
+
+Every version of the editable context is also a commit of a second git repository, copied into the sandbox as a bare repository at `/tmp/.ctx_history.git`. A paragraph in the system prompt says how to search it with ordinary git. It does not need recall, and the two can be combined.
+
+- **One commit per change** to the editable context. Each holds one file, `context.txt`: the context as the model saw it, with every line shown as in the removed copy (a command one line per line, lines capped at 400 characters). A state that repeats the previous one is not committed, nor is the raw file of an edit; the harness's verdict on it is.
+- **Commit messages** give the step and what made the change: `step 21: your edit (20 lines removed)` with the model's reason in the body, `step 16: rollback at the context limit (the harness dropped the newest turns) (22 lines removed)`, `step 9: new task input`, `step 9: your turn: <command>`, `step 9: output of: <command>`, `step 9: harness notice: ...`.
+- **The prompt's recipes:** `git -C <dir> log -p -S 'TEXT' | grep -m3 'TEXT'` prints the lines holding TEXT as they entered (`+`) or left (`-`) the context, newest first; `git log --oneline -S 'TEXT'` lists those commits and `git show COMMIT~1:context.txt | grep -m3 'TEXT'` prints the text as it was before one of them; `git log --oneline -10` lists the latest changes. It tells the model never to print a whole version.
+- **Derived, not the record.** It is rebuilt from the host history before each command, so it covers everything up to that turn and, at a fork, the turns before the fork. The model can damage its copy but not the record. Each turn's new git objects go into the sandbox as one tar file, unpacked in place.
+- **Needs git in the task image.** `python:3.12-slim` has none. `scripts/make_git_image.sh` builds `ctxvc-git:3.12-slim` (that image plus git), and `IMAGE=ctxvc-git:3.12-slim scripts/make_pilot_tasks.sh` packages tasks that use it; nothing else in the task changes. The agent checks for git at setup and stops before any model call if it is missing. Run every arm being compared on the same image.
+- **Record:** a command that names the repository is flagged `cause.history`. At a fork, switching it on or off is recorded as `cause.history` on the `researcher/intervene` commit, and a rebuild gives the re-run commands the repository as it stood when they first ran.
+- **A search can find the model's own searches.** A command that searched for TEXT, and its output, are in the context and so in later commits, so `log -S 'TEXT'` lists them too.
+
+With a scripted model (no real model), on the seed-44 pilot stream with every batch dropped unsaved, the first recipe printed the exact delivered line for all six lookups, in 428 to 440 characters each, and the run's history repository came to 114 KiB. Whether Qwen uses it is not measured.
+
 ## Replay
 
 ```bash
@@ -130,9 +144,9 @@ Anything outside the context and the sandbox, such as a service or random-number
 
 ## What has been run
 
-- **Scripted model, upstream loop unmodified:** recording, recall, replay and disk (`tests/test_clm_agent.py`). The state committed before every model call equals upstream's per-call snapshot. The final commit equals its `trajectory.json`. Step counts equal its timing log.
+- **Scripted model, upstream loop unmodified:** recording, recall, replay, disk and the git history (`tests/test_clm_agent.py`). The state committed before every model call equals upstream's per-call snapshot. The final commit equals its `trajectory.json`. Step counts equal its timing log.
 - **Real model in Docker (Qwen3.5-9B, 8K budget):** recording, recall, forks, disk backfill of three runs, and one run with disk recording from the start. All histories verify. Numbers are in [results.md](results.md).
-- **Not run with a real model:** `revert`, `fold`, `drop`, a hosted API, a GPU server.
+- **Not run with a real model:** `revert`, `fold`, `drop`, the git history, a hosted API, a GPU server.
 - **Not confirmed:** that Harbor mounts only a trial's `agent/`, `verifier/` and `artifacts/` folders into the container. The store sits in a sibling `ctxvc/` folder.
 
 ## Local setup (Apple silicon Mac, 16 GB)
@@ -185,7 +199,7 @@ Follow these in order. Step 1 was checked on a fresh clone on the Mac (Python 3.
    ```bash
    git clone <this repository> ctxvc && cd ctxvc
    scripts/setup_server.sh                      # .venv from requirements.txt; upstream clones at the pinned commits
-   . scripts/env.sh && python -m unittest discover -s tests -t .      # 114 tests, about 3 minutes
+   . scripts/env.sh && python -m unittest discover -s tests -t .      # 121 tests, 1 to 3 minutes
    scripts/make_pilot_tasks.sh                  # kv-R180 seeds 42-44, identical to the pilots' tasks
    ```
 2. **Install vLLM in its own environment** (it pins CUDA packages that would clash with Harbor's): `python3 -m venv ~/vllm-env && ~/vllm-env/bin/pip install vllm`.
@@ -211,6 +225,7 @@ Follow these in order. Step 1 was checked on a fresh clone on the Mac (Python 3.
 6. **The runs that were deferred to the server.** Each is `run_pilot.sh <seed> openai/<served name> <trial-name> <arm options>`:
    - the hint repeats on seeds 42 and 43 (`ctxvc_recall=true ctxvc_disk=true ctxvc_hint=pointer`), and without the hint for comparison;
    - the lookup command, to see whether the model calls it unprompted (`ctxvc_recall=true ctxvc_lookup=true`; the record flags each use as `cause.lookup`);
+   - the git history (`ctxvc_git=true`), against the hint and lookup arms and no arm, all on the same git-image tasks: `scripts/make_git_image.sh`, then `OUT=runs/pilot-git IMAGE=ctxvc-git:3.12-slim scripts/make_pilot_tasks.sh`, then `TASKS=runs/pilot-git/tasks scripts/run_pilot.sh <seed> openai/qwen3.5-9b <trial-name> --agent-kwarg ctxvc_git=true` (the record flags each use as `cause.history`);
    - Qwen3.6-27B: serve it with `scripts/serve_vllm.sh` and no arguments, and pass `openai/qwen36-27b`. At the paper's 32K budget use the benchmark's own tasks (`third_party/ContextBench/tasks/kv-store-R1000-seed42` and the others there) with `scripts/run_trial.sh`, not the 8K pilot tasks, and size the window at 65,536.
 
 **Forks from the pilot runs** need the original history, which is not in the repository. Copy `runs/trials/<trial>/ctxvc/` (20 MB for seed 44) to the same path on the server, for example with `rsync -a`, and use the fork options in the README's table of agent kwargs. A fresh repeat needs nothing from `runs/`.

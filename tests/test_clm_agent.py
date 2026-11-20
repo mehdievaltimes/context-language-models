@@ -11,6 +11,7 @@ container. Needs the reference repo in third_party/ and Harbor + litellm install
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -44,7 +45,7 @@ except ImportError:
     HAVE_CB = False
 
 from ctxvc import Store, blame, contains, first, on_disk, rewritten_observations
-from ctxvc.clm import MESSAGES, MIRROR, PINNED, ForkError
+from ctxvc.clm import MESSAGES, MIRROR, PINNED, ForkError, History, readable_context
 from ctxvc.provenance import ctx_turn_roles
 
 SUBMIT = "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
@@ -113,7 +114,7 @@ class AgentCase(unittest.TestCase):
         return self.stores[trial]
 
     def run_agent(self, script, trial="trial", cls="VersionedClmAgent",
-                  instruction="Find the year the bridge opened.", **kwargs):
+                  instruction="Find the year the bridge opened.", env=None, **kwargs):
         """One trial. Returns the agent; `self.sent` holds the messages of each model call."""
         import ctxvc.clm
         VersionedClmAgent = getattr(ctxvc.clm, cls)
@@ -129,7 +130,7 @@ class AgentCase(unittest.TestCase):
         (self.root / trial / "agent").mkdir(parents=True, exist_ok=True)
         agent = VersionedClmAgent(logs_dir=self.root / trial / "agent", model_name="openai/fake-model",
                                   cost_metric="usd", ctxvc_strict=True, **kwargs)
-        env = LocalEnv()
+        env = env or LocalEnv()
 
         async def go():
             await agent.setup(env)
@@ -343,6 +344,157 @@ class RecallTest(AgentCase):
         text = (self.root / "trial" / "ctxvc" / "removed-main" / f"step-{rollback.step:04d}.txt").read_text()
         self.assertIn("by a rollback at the context limit", text)
         self.assertIn("lorem ipsum", text)
+
+
+def git_log(repo, *args):
+    """`git log` of a history repository on the host, ignoring the user's git configuration."""
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    return subprocess.run(["git", "-C", str(repo), "log", *args], capture_output=True, text=True, env=env, check=True).stdout
+
+
+class NoGitEnv(LocalEnv):
+    """A sandbox whose image has no git."""
+
+    async def exec(self, command, cwd=None, env=None, timeout_sec=None, user=None):
+        if command == "command -v git":
+            return ExecResult(stdout="", stderr="", return_code=1)
+        return await super().exec(command, cwd, env, timeout_sec, user)
+
+
+@unittest.skipUnless(HAVE, NEEDS)
+class HistoryTest(AgentCase):
+    """`ctxvc_git=true`: the model searches every version of its context with git."""
+
+    def setUp(self):
+        super().setUp()
+        self.history = self.root / "sandbox" / ".ctx_history.git"
+
+    def test_model_searches_its_history_with_git(self):
+        h = self.history
+        script = self.forgetful_script() + [
+            reply("I need the bridge year again.", f"git -C {h} log -p -S 'bridge opened' | grep -m3 'bridge opened'"),
+            reply("When did it come and go?", f"git -C {h} log --oneline -S 'bridge opened'"),
+            reply("Done.", SUBMIT),
+        ]
+        self.run_agent(script, ctxvc_git=True, ctxvc_disk=str(self.root / "sandbox"), **self.BASE)
+        store, log = self.store(), self.store().log()
+        prompt = store.read("main", PINNED)
+        self.assertIn("## Context history", prompt)
+        self.assertIn(f"git -C {h} log -p -S 'TEXT'", prompt)
+        self.assertNotIn("## Removed context", prompt)  # independent of recall
+        final = json.loads(store.read("main", MESSAGES))
+        outputs = [m["content"] for m in final if m["role"] == "tool"]
+        found = next(o for o in outputs if "-Doc 7: the bridge opened in 1932" in o)
+        self.assertTrue(found.startswith("-Doc 7: the bridge opened in 1932 and carries six lanes."), found)
+        oneline = next(o for o in outputs if "step 3: your edit" in o)
+        # Newest first: the step-4 search and its output (both hold the text), where it left, where it entered.
+        subjects = [l.split(" ", 1)[1] for l in oneline.splitlines() if re.match(r"[0-9a-f]{7,} step ", l)]
+        self.assertEqual([s.split(":")[0] for s in subjects], ["step 4", "step 4", "step 3", "step 1"])
+        self.assertTrue(subjects[0].startswith("step 4: output of: git -C"), subjects)
+        self.assertTrue(subjects[1].startswith("step 4: your turn: git -C"), subjects)
+        self.assertEqual(subjects[2], "step 3: your edit (1 line removed)")
+        self.assertTrue(subjects[3].startswith("step 1: output of: cat"), subjects)
+        uses = [e.step for e in log if e.actor == "model" and e.kind == "exec" and e.cause.get("history")]
+        self.assertEqual(uses, [4, 5])
+        self.assertFalse(any(e.cause.get("recall") for e in log if e.cause))
+        # The repository on the host: the edit's commit carries the model's reason, and no commit repeats a state.
+        host = self.root / "trial" / "ctxvc" / "history-main"
+        bodies = git_log(host, "--format=%s%n%b%x00").split("\x00")
+        edit = next(b for b in bodies if "your edit" in b)
+        self.assertIn("Reason you gave: Doc 7 is dealt with; drop it.", edit)
+        states = [readable_context(store.text(e.files[MIRROR])) for e in log if e.kind != "edit" and MIRROR in e.files]
+        distinct = [s for i, s in enumerate(states) if i == 0 or s != states[i - 1]]
+        whole = History(store, "main", self.root / "whole", "/unused")  # built over the whole branch at once
+        self.assertEqual(whole.update(), len(distinct))
+        self.assertEqual(whole.update(), 0)  # nothing new: no commit
+        # The run's own copy was last brought up to date before the final command, so it is a prefix.
+        live = git_log(host, "--reverse", "--format=%s").splitlines()
+        self.assertEqual(live, git_log(self.root / "whole", "--reverse", "--format=%s").splitlines()[: len(live)])
+        self.assertEqual(len(distinct) - len(live), 2)  # the final turn's command and output
+        # The sandbox's copy is not part of the disk record.
+        self.assertFalse(any(".ctx_history" in p for e in log if e.disk for p in e.disk))
+        self.assert_sent_matches_record(store, "main")
+
+    def test_rollback_losses_are_in_the_history_too(self):
+        agent = RecordTest.run_budget_run(self, ctxvc_git=True)
+        self.assertGreater(agent._budget.n_retry_on_limit, 0)
+        host = self.root / "trial" / "ctxvc" / "history-main"
+        rollbacks = [s for s in git_log(host, "--format=%s").splitlines() if "rollback at the context limit" in s]
+        self.assertGreaterEqual(len(rollbacks), 1)
+        self.assertTrue(all(re.search(r"\(\d+ lines? removed\)$", s) for s in rollbacks), rollbacks)
+        patch = git_log(host, "-p", "--grep", "rollback at the context limit")
+        self.assertTrue(re.search(r"^-chunk \d+: lorem ipsum", patch, flags=re.M))  # the dropped output, line by line
+        self.assertTrue(all(len(l) <= 401 for l in patch.splitlines()))  # lines are capped as in the removed copy
+
+    def test_stream_key_comes_back_with_git(self):
+        if not HAVE_CB:
+            self.skipTest("needs third_party/ContextBench")
+        inst, _, n_ops = StreamTest.stream(self)
+        key = StreamTest.gets(self, inst)[0]
+        h = self.history
+        ready = lambda i: reply(f"Next operation {i}.", "echo READY_FOR_NEXT_OP")  # noqa: E731
+        look = reply("Find the value.", f"git -C {h} log -p -S 'SET {key} ' | grep -m1 'SET {key} '")
+        script = [StreamTest.drop_batch(self, "0000"), ready(1), StreamTest.drop_batch(self, "0001"), ready(2),
+                  look, ready(3), ready(4)]
+        self.run_agent(script, cls="VersionedClmStream", skill="none",
+                       instruction="# Key-Value Store - test\nStore and recall.", ctxvc_git="true")
+        printed = self.sent[5][-1]["content"]
+        self.assertTrue(printed.startswith(f"-SET {key} = "), printed)
+        rows = [json.loads(l) for l in (inst / "chunks.jsonl").read_text().splitlines()]
+        line = next(l for r in rows for l in r["body"].splitlines() if l.startswith(f"SET {key} = "))
+        self.assertEqual(printed.splitlines()[0][1:], line)  # exactly the line the task delivered
+
+    def test_without_git_in_the_image_the_run_stops_before_any_model_call(self):
+        with self.assertRaises(RuntimeError) as cm:
+            self.run_agent([reply("Done.", SUBMIT)], ctxvc_git=True, env=NoGitEnv(), **self.BASE)
+        self.assertIn("make_git_image.sh", str(cm.exception))
+        self.assertEqual(self.sent, [])
+
+    def test_history_switched_on_and_off_at_a_fork(self):
+        h = self.history
+        self.run_agent(self.forgetful_script() + [reply("Done.", SUBMIT)], **self.BASE)  # git off
+        store = self.store()
+        apply = next(e for e in store.log() if e.kind == "apply")
+        ReplayTest.fork(self, apply.sha, [reply("Look for the year.", f"git -C {h} log -p -S 'bridge opened' | grep -m1 'bridge'"),
+                                          reply("Done.", SUBMIT)], "trial2", ctxvc_name="git", ctxvc_git=True)
+        change = next(e for e in store.log("cf/git/0") if e.kind == "intervene")
+        self.assertEqual(change.cause["history"], "enabled")
+        out = json.loads(store.read("cf/git/0", MESSAGES))
+        self.assertTrue(any(m["role"] == "tool" and m["content"].startswith("-Doc 7: the bridge opened in 1932") for m in out))
+        self.assert_sent_matches_record(store, "cf/git/0", first_call=4)
+        # A fork of the git run with git off: the paragraph goes, and the rebuilt copy is removed.
+        git_apply = next(e for e in store.log("cf/git/0") if e.step > apply.step and e.actor == "tool")
+        shutil.rmtree(h)  # a fresh container has no copy
+        ReplayTest.fork(self, git_apply.sha, [reply("Look anyway.", f"ls {h} 2>&1; echo checked"), reply("Done.", SUBMIT)],
+                        "trial3", ctxvc_fork_branch="cf/git/0", ctxvc_name="nogit")
+        change = [e for e in store.log("cf/nogit/0") if e.kind == "intervene"][-1]  # the log includes cf/git/0's
+        self.assertEqual(change.cause["history"], "disabled")
+        self.assertNotIn("## Context history", self.sent[0][0]["content"])
+        self.assertFalse(h.exists())
+        restore = [e for e in store.log("cf/nogit/0") if e.kind == "restore"][-1]
+        self.assertEqual(restore.cause["outputs_matched"], restore.cause["commands"])  # the git command re-ran alike
+
+    def test_rebuild_provides_the_history_the_commands_read(self):
+        h, saved = self.history, self.root / "sandbox" / "saved.txt"
+        script = self.forgetful_script() + [
+            reply("Get it back and save it.", f"git -C {h} log -p -S 'bridge opened' | grep -m1 'bridge' > {saved}; cat {saved}"),
+            reply("Done.", SUBMIT)]
+        self.run_agent(script, ctxvc_git=True, **self.BASE)
+        store, log = self.store(), self.store().log()
+        shutil.rmtree(h)  # a fresh container
+        os.remove(saved)
+        shutil.rmtree(self.root / "sandbox" / "state")
+        ReplayTest.fork(self, log[-1].sha, [], "trial2", ctxvc_backfill=True, ctxvc_disk=str(self.root / "sandbox"))
+        copy = store.log("disk/main")
+        ran = [e for e in copy if "output_matched" in e.extra["backfill"]]
+        self.assertTrue(ran and all(e.extra["backfill"]["output_matched"] for e in ran))
+        self.assertIn("1932", store.text(copy[-1].disk[str(saved).lstrip("/")]))  # what it got back is on disk
+        self.assertFalse(any(".ctx_history" in p for p in copy[-1].disk))
+
+    def test_git_takes_no_backfill(self):
+        self.run_agent(self.script(), **self.BASE)
+        with self.assertRaises(ForkError):
+            ReplayTest.fork(self, self.store().log()[-1].sha, [], "trial2", ctxvc_backfill=True, ctxvc_git=True)
 
 
 @unittest.skipUnless(HAVE, NEEDS)

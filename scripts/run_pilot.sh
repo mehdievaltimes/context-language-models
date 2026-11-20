@@ -8,13 +8,14 @@
 #   --agent-kwarg ctxvc_recall=true                                   removed copy and grep recipe
 #   --agent-kwarg ctxvc_recall=true --agent-kwarg ctxvc_lookup=true   the lookup command instead
 #   --agent-kwarg ctxvc_recall=true --agent-kwarg ctxvc_disk=true --agent-kwarg ctxvc_hint=pointer
-# Needs the tasks (scripts/make_pilot_tasks.sh) and a model server on PORT (default 8008).
+# Needs the tasks (scripts/make_pilot_tasks.sh; TASKS=<dir> to use others, e.g. runs/pilot-git/tasks)
+# and a model server on PORT (default 8008). The git-history arm: --agent-kwarg ctxvc_git=true.
 # The history lands in runs/trials/<trial-name>/ctxvc/history.git.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-if [ $# -lt 3 ]; then sed -n 2,13p "$0"; exit 2; fi
+if [ $# -lt 3 ]; then sed -n 2,14p "$0"; exit 2; fi
 seed=$1; model=$2; name=$3; shift 3
-task="$ROOT/runs/pilot/tasks/kv-R180-seed$seed"
+task="${TASKS:-$ROOT/runs/pilot/tasks}/kv-R180-seed$seed"
 [ -d "$task" ] || { echo "no $task: run scripts/make_pilot_tasks.sh first" >&2; exit 1; }
 exec "$ROOT/scripts/run_trial.sh" "$task" "$model" --trial-name "$name" \
     --agent-kwarg "api_base=http://127.0.0.1:${PORT:-8008}/v1" \

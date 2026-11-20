@@ -65,6 +65,7 @@ harbor trial start -p <task_dir> -e docker -a ctxvc.clm:VersionedClmAgent -m ope
 | `ctxvc_lookup=true` | With `ctxvc_recall`: a command in the sandbox, `lookup.py find / show / log`, replaces the grep recipe in the prompt. Its output is capped and each match is marked `given` or `wrote` |
 | `ctxvc_disk=true` | Each commit also records the files the commands changed |
 | `ctxvc_hint=pointer` or `quote` | With `ctxvc_recall`: after a search that misses a task key, say where its line is now (a file the run wrote, or the removed copy) |
+| `ctxvc_git=true` | Every version of the context is a commit of a git repository in the sandbox, which the model searches with ordinary git (`log -S`, `show`). Needs git in the task image (`scripts/make_git_image.sh`) |
 | `ctxvc_check=guard` or `note` | With `ctxvc_disk`: an edit that would remove task data found in no file the run wrote is refused (`guard`), or its receipt says so (`note`) |
 | `ctxvc_dir=<trial>/ctxvc` with `ctxvc_fork=<commit>` | Continue from that commit on a new branch, with the context, harness state, sandbox and task stream restored |
 | `ctxvc_intervention=...` | Change the context at the fork: `revert`, `fold`, `receipt`, `drop:<regex>` or `module:function`. Omit it to resample. |
@@ -85,14 +86,14 @@ Full detail, including local setup: [docs/reference.md](docs/reference.md).
 
 - **Run with a real model:** recording, recall, replay and disk recording, with Qwen3.5-9B at an 8K budget in Docker, on small ContextBench tasks. Results are in [docs/results.md](docs/results.md).
 - **Checked against upstream:** the record equals upstream's own snapshots, trajectory and step counts (scripted model, `tests/test_clm_agent.py`).
-- **Not yet run with a real model:** the `revert`, `fold` and `drop` interventions, a hosted API, a GPU server, and the paper's 32K settings.
+- **Not yet run with a real model:** the `revert`, `fold` and `drop` interventions, the git history, a hosted API, a GPU server, and the paper's 32K settings.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
 | `ctxvc/` | `store` (history), `provenance` (blame), `bisect`, `disk`, `recall`, `replay`, `sft` (training export), `clm` (adapter), `harness` (small built-in testbed) |
-| `scripts/` | Set up a fresh machine, serve a model (llama.cpp or vLLM), run a trial, rebuild the pilot tasks, run a pilot trial, fork pairs, backfill the disk record |
+| `scripts/` | Set up a fresh machine, serve a model (llama.cpp or vLLM), run a trial, rebuild the pilot tasks, build the task image with git, run a pilot trial, fork pairs, backfill the disk record |
 | `examples/` | A scripted demo; `kv_ledger.py` traces every value in a key-value run |
 | `tests/` | The adapter tests need Harbor and litellm and are skipped without them |
 | `docs/` | `reference.md` (recall, disk, replay, guarantees, local setup), `results.md` (every pilot run) |
