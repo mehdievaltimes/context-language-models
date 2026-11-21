@@ -415,6 +415,23 @@ class HistoryTest(AgentCase):
         self.assertFalse(any(".ctx_history" in p for e in log if e.disk for p in e.disk))
         self.assert_sent_matches_record(store, "main")
 
+    def test_model_rewinds_by_writing_an_older_version_back(self):
+        h, f = self.history, self.ctx_file
+        script = self.forgetful_script() + [
+            reply("I dropped too much; go back.",
+                  f"git -C {h} show $(git -C {h} log -1 --format=%h -S'bridge opened')~1:context.txt > {f}"),
+            reply("Done.", SUBMIT),
+        ]
+        self.run_agent(script, ctxvc_git=True, **{**self.BASE, "allow_edit_growth": "fit"})
+        store, log = self.store(), self.store().log()
+        self.assertIn("show COMMIT:context.txt > <your context file>", store.read("main", PINNED))
+        self.assertEqual(len([e for e in log if e.kind == "apply"]), 2)  # the deletion, then the rewind
+        rewind = next(e for e in log if e.kind == "edit" and e.cause.get("history"))
+        self.assertIn("show $(git -C", rewind.cause["command"])
+        final = json.loads(store.read("main", MESSAGES))
+        self.assertTrue(any("Doc 7: the bridge opened in 1932" in m["content"] for m in final))  # back in the context
+        self.assertFalse(any("NO change" in m["content"] for m in final))
+
     def test_rollback_losses_are_in_the_history_too(self):
         agent = RecordTest.run_budget_run(self, ctxvc_git=True)
         self.assertGreater(agent._budget.n_retry_on_limit, 0)

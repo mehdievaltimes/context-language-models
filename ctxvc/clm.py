@@ -136,7 +136,9 @@ Every version of your context is kept outside it, as commits in a git repository
 - `git -C {dir} log --oneline -S 'TEXT'` lists the commits where TEXT entered or left it, and `git -C {dir} show COMMIT~1:context.txt | grep -m3 'TEXT'` prints it as it was just before COMMIT.
 - `git -C {dir} log --oneline -10` lists the latest changes.
 
-Never print a whole version of `context.txt`. To keep something you find, copy just that line where you need it."""
+Never print a whole version of `context.txt`. To keep something you find, copy just that line where you need it.
+
+To go back to an earlier version, write it over your context file instead of printing it (`git -C {dir} show COMMIT:context.txt > <your context file>`). Your context then reads as it did at that commit, and whatever arrived after it is gone from your context but stays in this history."""
 
 
 def _content(msg: dict) -> str:
