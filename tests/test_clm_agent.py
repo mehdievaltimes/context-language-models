@@ -40,6 +40,7 @@ except ImportError:
 
 try:
     from contextbench.tasks.kv_store import generate as kv_generate, write_outputs as kv_write
+    from contextbench.tasks.log_triage import generate as lt_generate, write_outputs as lt_write
     HAVE_CB = HAVE
 except ImportError:
     HAVE_CB = False
@@ -460,6 +461,65 @@ class HistoryTest(AgentCase):
         rows = [json.loads(l) for l in (inst / "chunks.jsonl").read_text().splitlines()]
         line = next(l for r in rows for l in r["body"].splitlines() if l.startswith(f"SET {key} = "))
         self.assertEqual(printed.splitlines()[0][1:], line)  # exactly the line the task delivered
+
+    def test_git_skill_cuts_a_batch_and_gets_its_line_back(self):
+        """The method text in ctxvc/skills/kv_store_git.md: its two commands, as written, do what it says."""
+        if not HAVE_CB:
+            self.skipTest("needs third_party/ContextBench")
+        skill = (Path(__file__).resolve().parent.parent / "ctxvc" / "skills" / "kv_store_git.md").read_text()
+        inst, _, n_ops = StreamTest.stream(self)
+        first = json.loads((inst / "chunks.jsonl").read_text().splitlines()[0])["body"]
+        batch = re.search(r"<<<SET-BATCH (\S+) BEGIN", first).group(1)
+        line = re.search(r"^SET K\d+ = .*$", first, flags=re.M).group(0)
+        key = line.split()[1]
+        cut = re.search(r"```\n(python3 - <<'PY' && echo READY_FOR_NEXT_OP\n.*?\nPY)\n```", skill, flags=re.S).group(1)
+        cut = (cut.replace("0001#abc123", batch).replace("prev = '[batch 0000 cut]'", "prev = None")
+                  .replace("/tmp/.live_ctx/LIVE_CTX_MAIN.txt", str(self.ctx_file)))
+        look = next(l for l in skill.splitlines() if l.startswith("git -C /tmp/.ctx_history.git log -p -S"))
+        look = look.replace("<key>", key).replace("/tmp/.ctx_history.git", str(self.history))
+        ready = lambda i: reply(f"Next operation {i}.", "echo READY_FOR_NEXT_OP")  # noqa: E731
+        script = [reply("Cut the batch.", cut), reply("Get the line back.", look)] + [ready(i) for i in range(n_ops + 2)]
+        self.run_agent(script, cls="VersionedClmStream", skill="none",
+                       instruction="# Key-Value Store - test\nStore and recall.", ctxvc_git="true")
+        self.assertTrue(any("edit applied" in str(m.get("content")) for m in self.sent[1]))  # an applied edit, not a refused one
+        self.assertEqual(self.sent[2][-1]["content"].strip().splitlines()[0], f"-{line}")  # the line as delivered
+        self.assertNotIn("NO change", self.sent[2][-1]["content"])
+
+    def test_generic_git_skill_cuts_log_batches_and_answers_from_the_history(self):
+        """ctxvc/skills/generic_git.md, with no task named in it: its cut, lookup and count commands as written."""
+        if not HAVE_CB:
+            self.skipTest("needs third_party/ContextBench")
+        skill = (Path(__file__).resolve().parent.parent / "ctxvc" / "skills" / "generic_git.md").read_text()
+        result = lt_generate(seed=7, lines=40, lines_per_batch=20, queries=4)
+        lt_write(str(self.root / "instance"), result)
+        inst, _, n_ops = StreamTest.stream(self)
+        bodies = [c["body"] for c in result["chunks"][:2]]
+        cut = re.search(r"```\n(python3 - <<'PY' && echo READY_FOR_NEXT_OP\n.*?\nPY)\n```", skill, flags=re.S).group(1)
+
+        def cut_batch(i):  # the command as the skill prints it: nothing to retype, only the first prev is None
+            command = cut.replace("/tmp/.live_ctx/LIVE_CTX_MAIN.txt", str(self.ctx_file))
+            return command.replace("prev = '[block 0 cut]'", "prev = None") if i == 0 else command
+
+        recipes = [l.strip() for l in skill.splitlines() if "git -C /tmp/.ctx_history.git" in l]
+        find = next(r for r in recipes if "-S 'TEXT'" in r).strip("`")
+        count = next(r for r in recipes if "grep -c 'PATTERN'" in r).strip("`.")
+        lookup = next(q for q in result["queries"] if q["type"] == "lookup")
+        counted = next(q for q in result["queries"] if q["type"] == "count")
+        req = re.search(r"req=(\w+)", lookup["prompt"]).group(1)
+        level, svc = re.search(r"\[(\w+)\] log lines are from service \"([\w-]+)\"", counted["prompt"]).groups()
+        pattern = f"\\[{level}\\] {svc} "
+        history = str(self.history)
+        script = [reply("Cut batch 0.", cut_batch(0)), reply("Cut batch 1.", cut_batch(1)),
+                  reply("Find the line.", find.replace("/tmp/.ctx_history.git", history).replace("TEXT", f"req={req}")),
+                  reply("Count them.", count.replace("/tmp/.ctx_history.git", history).replace("PATTERN", pattern))]
+        script += [reply(f"Next operation {i}.", "echo READY_FOR_NEXT_OP") for i in range(n_ops + 2)]
+        self.run_agent(script, cls="VersionedClmStream", skill="none",
+                       instruction="# Incident Log Triage - test\nBatches, then questions.", ctxvc_git="true")
+        self.assertTrue(any("edit applied" in str(m.get("content")) for m in self.sent[1]))  # batch 0 was cut
+        self.assertTrue(any("edit applied" in str(m.get("content")) for m in self.sent[2]))  # and batch 1
+        printed = self.sent[3][-1]["content"]
+        self.assertIn(lookup["answer"], printed)  # the message of the line, from the history
+        self.assertEqual(self.sent[4][-1]["content"].split()[0], counted["answer"])  # the exact count over both batches
 
     def test_without_git_in_the_image_the_run_stops_before_any_model_call(self):
         with self.assertRaises(RuntimeError) as cm:

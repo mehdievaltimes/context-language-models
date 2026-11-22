@@ -111,6 +111,10 @@ Every version of the editable context is also a commit of a second git repositor
 - **Record:** a command that names the repository is flagged `cause.history`. At a fork, switching it on or off is recorded as `cause.history` on the `researcher/intervene` commit, and a rebuild gives the re-run commands the repository as it stood when they first ran.
 - **A search can find the model's own searches.** A command that searched for TEXT, and its output, are in the context and so in later commits, so `log -S 'TEXT'` lists them too.
 
+**Method text.** Two files in `ctxvc/skills/` are appended to a task's instruction the way the paper's method skills are (`scripts/make_pilot_tasks.sh` and `scripts/make_logtriage_tasks.sh` take `METHOD=<file>`). `kv_store_git.md` is the paper's key-value skill with the offload copy removed: the model cuts each batch out of its context and gets a line back with `git log -p -S`. `generic_git.md` names no task: a generic cut command anchored on a block's first and last lines, and two recipes over the history (the lines that contained some text, and a count of lines across everything the model was given). Each has a scripted-model test that runs its commands as written.
+
+**Log-triage experiment.** `scripts/make_logtriage_tasks.sh` packages 12 batches of 20 log lines and 6 questions (3 lookups, 3 counts), at a 10,240-token window because the model server's context is 12,288. Three arms differ only in method text: none, the paper's `log_triage.md` (offload to disk), and `generic_git.md` with `ctxvc_git=true`. Run each with `PREFIX=lt BUDGET=10240 TASKS=runs/lt-<arm>/tasks scripts/run_pilot.sh <seed> <model> <name> [options]`.
+
 With a scripted model (no real model), on the seed-44 pilot stream with every batch dropped unsaved, the first recipe printed the exact delivered line for all six lookups, in 428 to 440 characters each, and the run's history repository came to 114 KiB. Whether Qwen uses it is not measured.
 
 ## Replay
