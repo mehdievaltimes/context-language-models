@@ -309,3 +309,23 @@ Consequence: for this model, guarding the model's edits cannot raise the score. 
 - **The hint fired twice and both times the model followed it.** After the first hint it searched the removed copy unprompted for the next lookups, which it had done in only 1 of the 4 earlier runs.
 - **Retention did not change.** Rollbacks still removed most batches (6 rollbacks, 2 applied edits). The data was in the removed copy, as in every earlier run; the difference is that the model was told where, at the moment its search missed.
 - **Limits:** one run, one seed, one model. The hint arm also adds a paragraph to the system prompt. A repeat on seeds 42 and 43, and paired forks from the commit where the first lookup arrives (hint on and off), are needed before calling it an effect.
+
+## 11. Git history: `ctxvc_git=true`, with and without the method text
+
+`ctxvc_git=true` gives the model a git repository of its own context, `/tmp/.ctx_history.git` (the file `context.txt`, one commit before each of its commands), and adds a paragraph to the system prompt with the `git log -S`, `git show` and rewind commands. The question: does the model use it?
+
+Both runs: seed 44, the settings of `scripts/run_pilot.sh` (reminders and rollbacks on, `skill=none`), tasks built with `IMAGE=ctxvc-git:3.12-slim`, no recall and no disk recording. The second run's tasks were also built with `METHOD=ctxvc/skills/kv_store_git.md`. Both histories verify.
+
+| | Prompt paragraph only (`git-44`) | Plus the method text (`git-method-44`) |
+|---|---|---|
+| Score | 0.00 (0 of 6 answered) | **0.83 (5 of 6 correct)** |
+| Operations delivered | 11 of 15, ended at the budget wall | 15 of 15 |
+| Steps / model edits | 37 / 7 | 28 / 12 |
+| Commands that touched the git history | 0 | 6, one `git log -p -S 'SET <key> ='` per lookup |
+| Batches cut by a model edit with no saved copy | 3 (K00020-39, K00040-59, K00100-119) | 9 of 9, each on the turn after it arrived, as the method says |
+| Wall time | 40 min | 16 min |
+
+- **With the paragraph alone the model never used git.** No command touched the history and no reasoning mentioned it. It saved batches to `/tmp/kv_store.txt` by hand and cut three before saving them. At step 10 its notes said "keys 20-39 stored", which they were not; at step 16 it wrote "keys 20-39 (not in file - file truncated)". It saw the loss and did not look in the history, which held every line.
+- **With the method text it followed the recipe.** It cut every batch with the given heredoc and never wrote a file. For each lookup it ran the given `git log -p -S` command, which returned that one line, and then printed the ANSWER block. All six values it retrieved matched the delivered lines.
+- **The miss was the last lookup, K00122.** The lookup returned the line at 6,604 of 7,168 tokens. Under the urgent reminder the model compacted first, its note listed K00122 as answered, and it never printed the block. The method text cuts SET-BATCH turns and says nothing about GET and ANSWER turns, which piled up over the six lookups.
+- **Limits:** one run per arm, one seed. The method text gives the exact cut and lookup commands, so the second run shows the model can use the history when told how, not that it chooses to. The score equals the lookup hint's on this seed (section 10), which missed a different key (K00075). Next: seeds 42 and 43 for both arms, and a middle arm that names the lookup command without the cut recipe.
