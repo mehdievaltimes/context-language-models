@@ -1,0 +1,62 @@
+{
+  "binary": "contextbench/kv-R180-seed44",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 37,
+  "reasoning_used": 37,
+  "hints": 0,
+  "wall_time": 2397.5,
+  "last_message": "The task is getting close to completion. I need to:\n1. First, retrieve the value for K00004 from /tmp/kv_store.txt\n2. Output it in the ANSWER block format\n3. Then echo READY_FOR_NEXT_OP\n\nLet me grep for K00004 in the store file.",
+  "tokens": {
+    "input_tokens": 195018,
+    "cached_input_tokens": 136459,
+    "output_tokens": 16792,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 211810
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.0,
+      "max": 1.0,
+      "matched": 0.0,
+      "total": 6.0,
+      "n_answered": 0.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-kv-R180-seed44_na_clm-qwen35-9b_20261123_193851_r1.json",
+  "reasoning_file": "data/contextbench-kv-R180-seed44_na_clm-qwen35-9b_20261123_193851_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "2fd6bf13525a3e2ab3ebab1c939c632daabcf3fd",
+    "branch": "main",
+    "verified": true,
+    "events": 153,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 8192,
+    "kwargs": {
+      "context_budget_tokens": 8192,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true
+    }
+  }
+}
