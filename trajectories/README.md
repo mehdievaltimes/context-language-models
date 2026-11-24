@@ -1,4 +1,4 @@
-# Trajectories of the git-history runs on seed 44
+# Trajectories of the git-history runs
 
 The two runs of [docs/results.md](../docs/results.md#11-does-the-model-use-a-git-history-of-its-own-context), section 11. Qwen3.5-9B (4-bit, llama.cpp), key-value task with 180 records and 6 lookups, seed 44, 8,192-token budget, `ctxvc_git=true`.
 
@@ -7,7 +7,15 @@ The two runs of [docs/results.md](../docs/results.md#11-does-the-model-use-a-git
 | `git-44/` | Told only: a paragraph in the system prompt | 0.00 (0 of 6) |
 | `git-method-44/` | Told how: plus the method text `ctxvc/skills/kv_store_git.md` | 0.83 (5 of 6) |
 
-**Start with `ledger.txt`**: it is plain text and shows, for each chunk of 20 values, when the model saw it, whether it saved it, and when it deleted it, then the notes the model left at each edit. `trajectory.ctx.json` has everything: what the model saw, thought and typed at every step.
+The three runs of [section 12](../docs/results.md#12-the-same-comparison-on-a-second-task-log-triage): the log-triage task (240 log lines, 6 questions), seed 44, 10,240-token budget.
+
+| Folder | Arm | Score |
+|---|---|---|
+| `lt-none-44/` | No method text | 0.00 (0 of 6) |
+| `lt-paper-44/` | The paper's method text `log_triage.md` | 1.00 (6 of 6) |
+| `lt-git-44/` | `ctxvc/skills/generic_git.md` with `ctxvc_git=true` | 0.17 (1 of 6) |
+
+**Start with `steps.txt` in a log-triage folder,** which is plain text with one line per step. **In a key-value folder start with `ledger.txt`**: it is plain text and shows, for each chunk of 20 values, when the model saw it, whether it saved it, and when it deleted it, then the notes the model left at each edit. `trajectory.ctx.json` has everything: what the model saw, thought and typed at every step.
 
 Each folder holds:
 
@@ -17,7 +25,8 @@ Each folder holds:
 | `trajectory.json` | The final context only, as the harness leaves it | the CLM harness |
 | `revbench/*.json`, `revbench/*_reasoning.jsonl` | RevBench's trajectory format: metadata plus a Claude-Code-style trace, with edits and rollbacks as `compact_boundary` events | `python3 -m ctxvc.revbench runs/trials/<trial> <out>` |
 | `turns.jsonl` | One sample per turn from the recorded history (context, reasoning, command) | `python3 -m ctxvc export <store> <out>` |
-| `ledger.txt` | Where each batch of values went, and the notes the model left at each edit | `python3 examples/kv_ledger.py <store>` |
+| `steps.txt` (log-triage runs) | One line per step: the question delivered, the command the model ran, and the end of its output. Start here for these runs | a scratch script over the history, not in the repository |
+| `ledger.txt` (key-value runs) | Where each batch of values went, and the notes the model left at each edit | `python3 examples/kv_ledger.py <store>` |
 | `result.json` | The grader's output | ContextBench |
 
 The histories themselves (`runs/trials/<trial>/ctxvc/history.git`) are not here.

@@ -76,7 +76,7 @@ The tool is not the claim of the paper. A commit log for a context exists in pie
 
 ## The results so far, as one story
 
-The section numbers are those of [results.md](results.md). The task in all of them is the key-value task described below.
+The section numbers are those of [results.md](results.md). Sections 1 to 11 use the key-value task and section 12 the log-triage task, both described below.
 
 | Section | What was tried | What happened |
 |---|---|---|
@@ -90,12 +90,15 @@ The section numbers are those of [results.md](results.md). The task in all of th
 | 9 | Refuse any edit that deletes data saved nowhere | The right edits were refused. The score stayed 0, because the model still did not save or look |
 | 10 | When the model's search misses, say where the line is | 5 of 6 |
 | 11 | Give the history as a git repository | Told only that it exists: 0 of 6 and never used. Told exactly how: 5 of 6 |
+| 12 | The same on a second task, log triage, beside the paper's own method | Paper's method (move each batch to a file): 6 of 6. Git, told exactly how: 1 of 6. No method: 0 |
 
 ## Where that leaves us
 
 **The record always had the lost data. What decided the score was whether the model looked.** It looked when it was told exactly where (section 10) or exactly how (section 11), and almost never on its own.
 
-The open question is how little it takes to get the model to look.
+**Looking is not enough either.** On the second task (section 12) the model was told how and did search the history. But the history also holds the model's own text, the searches cost too much context, and it scored 1 of 6 where the paper's method, which keeps the data in files, scored 6 of 6.
+
+Two questions are open: how little it takes to get the model to look, and how to make what it finds short and clean.
 
 ## Words that keep coming up
 
@@ -107,6 +110,7 @@ The open question is how little it takes to get the model to look.
 | Reminder (nudge) | A message from the harness that the context is filling up |
 | Rollback | The harness dropping the newest turns because the context went over the limit |
 | Key-value task | The model is given 180 lines `SET <key> = <value>` in 9 batches, more than fits. Then it is asked for 6 of the values |
+| Log-triage task | The model is given 240 log lines in 12 batches. Then it is asked 6 questions: the message of one line, or how many lines are of some kind |
 | Seed (42, 43, 44) | Which set of random data. A different seed is the same task with different keys and values |
 | Arm | One group in a comparison, for example "with the method text" |
 | Method text (skill) | Step-by-step instructions appended to the task |

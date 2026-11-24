@@ -358,6 +358,73 @@ and then printed the answer. Five answers were correct. It found the sixth (K001
 - The model does not reach for its history on its own, even right after it has noticed data missing. Being told the history exists was not enough.
 - When told how, git works as its memory: every lookup returned the right line.
 - Run 2 shows that the model *can* use the history, not that it *chooses* to, since the method text tells it exactly what to type. What lies between is open: for example, naming only the lookup command.
-- One run each, on one data seed. Seeds 42 and 43 and the log-triage task are next.
+- One run each, on one data seed. Seeds 42 and 43 are next. The log-triage task is section 12.
 
 The step-by-step records of both runs are in [trajectories/](../trajectories/). Start with `ledger.txt`.
+
+## 12. The same comparison on a second task: log triage
+
+**In one sentence:** on this task the paper's method (move each batch to a file, answer with `grep`) got 6 of 6, the git method got 1 of 6, and no method got 0.
+
+### The setup
+
+- **The task.** The model receives 240 log lines in 12 batches of 20, then 6 questions. Three are lookups (the message of the line with a given `req=` id) and three are counts (how many `[ERROR]` lines come from a given service). The budget is 10,240 tokens (limit 9,216), a little more than the key-value runs, because the method texts are longer.
+- **Three runs**, with the same model and the same data (seed 44), that differ only in the method text appended to the task:
+  1. **None.**
+  2. **Paper:** ContextBench's own `log_triage.md`. Move each batch into a file under `/tmp/ctx_offload/` and cut it from the context. Answer with `grep` over those files.
+  3. **Git:** `ctxvc/skills/generic_git.md`, with `ctxvc_git=true`. Cut each batch and save nothing. Answer from the git history with `git log -p`.
+- Methods 2 and 3 have the same shape: one command to run when a batch arrives, and search commands for the questions. They differ in where the cut text goes and how it is found again.
+
+### What happened
+
+| | 1. None | 2. Paper | 3. Git |
+|---|---|---|---|
+| Questions answered correctly | **0 of 6** | **6 of 6** | **1 of 6** (1 of 3 lookups, 0 of 3 counts) |
+| Operations delivered, of 18 | 11, no question reached | 18 | 18 |
+| Model steps | 16 | 31 | 46 |
+| Context edits by the model | 0 | 12 | 14 |
+| Rollbacks by the harness | 6 | 0 | 6 |
+| Context when the first question arrived | n/a | about 3,200 tokens, 3 turns | about 6,000 tokens, 23 turns |
+| Time | 34 min | 19 min | 34 min |
+
+**Run 1, none.** As in section 2, the model saved each batch by retyping all twenty lines into a shell here-document, so each batch sat in its context twice. It never edited its context. It was over the limit by the third batch, the harness rolled turns back six times, and the run ended at the budget wall before any question arrived.
+
+**Run 2, paper.** The model ran the given command unchanged for all 12 batches. After each one its context was back to about 3,200 tokens and 3 turns. Each question took one `grep`, which returned one line or one number, and then the answer.
+
+**Run 3, git.** Three things went wrong, in this order.
+
+1. **It rewrote the cut command.** From the third batch on, it replaced the line that also removes its own earlier turns,
+
+   ```
+   head = t[:t.index(prev) + len(prev)] if (prev and prev in t[:i]) else t[:i]
+   ```
+
+   with `head = t[:i]`. The batches were still cut, but its own commands and the harness's notes stayed, two more turns per batch. When the first question arrived the context held 5,991 tokens in 23 turns, against 3,232 tokens in 3 turns in run 2.
+
+2. **A search of the history returns more than the data.** The history holds the model's own turns as well as the log lines. Its first search for `req=1967c534` returned its own question and its own reasoning. It added `grep -v QUERY` and got the log line, twice: once as it entered the context and once as it was cut. It found the lines for questions 0 and 1 this way, and both were right.
+
+3. **The context overflowed and the rollbacks took over.** Printing the answer to question 1 put the context at 9,387 of 9,216 tokens. The harness dropped 11 turns, that answer among them. Five more rollbacks followed. From there the model lost its place:
+   - it tried three more times to print the answer to question 0;
+   - when question 2 arrived, it searched again for question 0's id, and never searched for question 2's;
+   - it never ran a command about question 3;
+   - twice it replaced its whole context with a summary written by hand.
+
+**The counts.** The method text gives one command that counts lines across the history. The model never ran it. For question 5 it listed the matching lines, concluded 6 (the answer is 5), and printed no answer. For question 4 it ran one search whose pattern matched nothing, and later wrote this into its own context by hand (the answer is 6):
+
+```
+<<<ANSWER qid=4>>>
+1
+<<<ANSWER END>>>
+```
+
+The grader found three answer blocks and one of them correct, question 0.
+
+### What it means
+
+- **Being told how was enough on the key-value task (section 11) and not here,** with the same model.
+- **What the paper's method has is a clean way back.** Its files hold only the data, so a `grep` returns one line. The git history holds everything the context ever held, including the model's own text, and each data line twice. A search costs more context, and context is what the model is short of. Section 5 met the same problem with the folder of removed text.
+- **The model changed the git cut command and left the paper's alone.** With one run each this may be chance. The two commands do differ: the paper's names the batch by its id, and the generic one finds "the oldest block" with a pattern.
+- **Two things to try:** a lookup command for the git form that prints only lines the task delivered, once each (as `lookup.py` does for the folder of removed text), and a count that is a single short command.
+- **Limits:** one run per arm, one seed.
+
+The step-by-step records are in [trajectories/](../trajectories/), folders `lt-none-44`, `lt-paper-44` and `lt-git-44`. Start with `steps.txt`.

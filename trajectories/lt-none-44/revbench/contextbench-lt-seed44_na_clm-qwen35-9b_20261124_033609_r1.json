@@ -1,0 +1,61 @@
+{
+  "binary": "contextbench/lt-seed44",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 14,
+  "reasoning_used": 16,
+  "hints": 0,
+  "wall_time": 2050.0,
+  "last_message": "This is the final turn. I need to compact my context first since I'm over the limit, then continue processing the remaining log batches and any queries that come after.\n\nLet me compact the context file by removing the old batch content and keeping a summary.",
+  "tokens": {
+    "input_tokens": 122746,
+    "cached_input_tokens": 68440,
+    "output_tokens": 13598,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 136344
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.0,
+      "max": 1.0,
+      "matched": 0.0,
+      "total": 6.0,
+      "n_answered": 1.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed44_na_clm-qwen35-9b_20261124_033609_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed44_na_clm-qwen35-9b_20261124_033609_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "a5e7aec15239fa17ebe22ed5ca5846d6f8e52b6d",
+    "branch": "main",
+    "verified": true,
+    "events": 73,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60
+    }
+  }
+}

@@ -1,0 +1,45 @@
+[00] user/append :: (log batch)
+[01] model/exec CMD: cat <<'EOF' > /tmp/logs_0000.txt ⏎ 2026-06-20T14:00:00Z [INFO] worker req=8e205778 refused spike throttled miss expired timeout miss refused downstream #a32165c6 ⏎ 2026-06-20T14:00:01Z [INFO] cache-svc req=8f525eff heartbeat expired heartbeat replica throttled downstream throttled pool #90cf396b ⏎ 2
+[01] tool/append OUT: [[CTX_TURN 4 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~4566/9216 tokens]
+[01] user/append :: (log batch)
+[02] model/exec CMD: cat <<'EOF' >> /tmp/logs_0000.txt ⏎  ⏎ 2026-06-20T14:00:20Z [INFO] worker req=408d5619 reset refused deadlock deadlock handshake latency #560d7d26 ⏎ 2026-06-20T14:00:21Z [ERROR] auth-svc req=d66a3687 replica lag heartbeat exhausted throttled throttled downstream #82646aaf ⏎ 2026-06-20T14:00:22Z [ERR
+[02] tool/append OUT: [[CTX_TURN 8 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~6852/9216 tokens]
+[02] user/append :: (log batch)
+[03] model/exec CMD: cat <<'EOF' >> /tmp/logs_0000.txt ⏎  ⏎ 2026-06-20T14:00:40Z [INFO] billing req=3ef173ad refused upstream deadlock backlog miss heartbeat upstream #ebf47ed4 ⏎ 2026-06-20T14:00:41Z [INFO] auth-svc req=e7f8a98d throttled timeout quota evicted #12dfb543 ⏎ 2026-06-20T14:00:42Z [INFO] auth-svc req=d07d14c
+[03] tool/append OUT: [[CTX_TURN 12 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~9224/9216 tokens — OVER; compact /tmp/.live_ctx/LIVE_CTX_MAIN.txt now]
+[03] user/append :: (log batch)
+[04] harness/rollback {'action': 'rollback', 'budget_rollback_retry': 1, 'tokens': 10278, 'turns_after': 13, 'turns_before': 15}
+[05] model/exec CMD: wc -l /tmp/logs_0000.txt && head -5 /tmp/logs_0000.txt
+[05] tool/append OUT: rd spike #f16ecb15 ⏎ 2026-06-20T14:00:03Z [INFO] auth-svc req=e2126adb refused token deadlock refused replica quota expired retry #ee820dea ⏎ 2026-06-20T14:00:04Z [INFO] auth-svc req=7c2821be handshake cache cache latency token evicted miss #b50fc2dd ⏎  ⏎ (exit_code=0) ⏎ [context: ~9030/9216 tokens]
+[07] harness/rollback {'action': 'rollback', 'budget_rollback_retry': 2, 'tokens': 9250, 'turns_after': 12, 'turns_before': 21}
+[07] model/exec CMD: cat <<'EOF' >> /tmp/logs_0000.txt ⏎  ⏎ 2026-06-20T14:00:40Z [INFO] billing req=3ef173ad refused upstream deadlock backlog miss heartbeat upstream #ebf47ed4 ⏎ 2026-06-20T14:00:41Z [INFO] auth-svc req=e7f8a98d throttled timeout quota evicted #12dfb543 ⏎ 2026-06-20T14:00:42Z [INFO] auth-svc req=d07d14c
+[07] tool/append OUT: [[CTX_TURN 11 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~9286/9216 tokens — OVER; compact /tmp/.live_ctx/LIVE_CTX_MAIN.txt now]
+[07] user/append :: (log batch)
+[08] harness/rollback {'action': 'rollback', 'budget_rollback_retry': 3, 'tokens': 10354, 'turns_after': 11, 'turns_before': 15}
+[08] model/exec CMD: echo READY_FOR_NEXT_OP
+[08] tool/append OUT: [[CTX_TURN 10 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~7273/9216 tokens]
+[08] user/append :: (log batch)
+[09] model/exec CMD: wc -l /tmp/logs_0000.txt && head -5 /tmp/logs_0000.txt && tail -5 /tmp/logs_0000.txt
+[09] tool/append OUT: timeout pool throttled upstream replica #7ce0c1cb ⏎ 2026-06-20T14:00:58Z [ERROR] db-proxy req=3289734c lag spike timeout spike token handshake #bc6d0a72 ⏎ 2026-06-20T14:00:59Z [WARN] db-proxy req=72ccfe8f exhausted token upstream connection #f1a29d7e ⏎  ⏎ (exit_code=0) ⏎ [context: ~9207/9216 tokens]
+[10] harness/rollback {'action': 'rollback', 'budget_rollback_retry': 4, 'tokens': 9221, 'turns_after': 13, 'turns_before': 17}
+[10] model/exec CMD: echo READY_FOR_NEXT_OP
+[10] tool/append OUT: [[CTX_TURN 12 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~7407/9216 tokens]
+[10] user/append :: (log batch)
+[11] model/exec CMD: wc -l /tmp/logs_0000.txt && head -5 /tmp/logs_0000.txt && echo "---" && tail -5 /tmp/logs_0000.txt
+[11] tool/append OUT: 026-06-20T14:00:58Z [ERROR] db-proxy req=3289734c lag spike timeout spike token handshake #bc6d0a72 ⏎ 2026-06-20T14:00:59Z [WARN] db-proxy req=72ccfe8f exhausted token upstream connection #f1a29d7e ⏎  ⏎ (exit_code=0) ⏎ [context: ~9263/9216 tokens — OVER; compact /tmp/.live_ctx/LIVE_CTX_MAIN.txt now]
+[12] harness/rollback {'action': 'rollback', 'budget_rollback_retry': 5, 'tokens': 9295, 'turns_after': 9, 'turns_before': 19}
+[12] model/exec CMD: cat <<'EOF' >> /tmp/logs_0000.txt ⏎ 2026-06-20T14:00:20Z [INFO] worker req=408d5619 reset refused deadlock deadlock handshake latency #560d7d26 ⏎ 2026-06-20T14:00:21Z [ERROR] auth-svc req=d66a3687 replica lag heartbeat exhausted throttled throttled downstream #82646aaf ⏎ 2026-06-20T14:00:22Z [ERROR]
+[12] tool/append OUT: [[CTX_TURN 8 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~7222/9216 tokens]
+[12] user/append :: (log batch)
+[13] model/exec CMD: cat <<'EOF' >> /tmp/logs_0000.txt ⏎ 2026-06-20T14:02:20Z [INFO] cache-svc req=506f9bd0 spike backlog shard latency deadlock #877f3b9a ⏎ 2026-06-20T14:02:21Z [INFO] api-gw req=d1a97fa1 expired refused cache downstream connection evicted exhausted quota connection #d8258b8d ⏎ 2026-06-20T14:02:22Z [INF
+[13] tool/append OUT: [[CTX_TURN 11 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~9396/9216 tokens — OVER; compact /tmp/.live_ctx/LIVE_CTX_MAIN.txt now]
+[13] user/append :: (log batch)
+[14] harness/rollback {'action': 'rollback', 'budget_rollback_retry': 6, 'tokens': 10491, 'turns_after': 8, 'turns_before': 15}
+[14] model/exec CMD: cat <<'EOF' >> /tmp/logs_0000.txt ⏎ 2026-06-20T14:00:20Z [INFO] worker req=408d5619 reset refused deadlock deadlock handshake latency #560d7d26 ⏎ 2026-06-20T14:00:21Z [ERROR] auth-svc req=d66a3687 replica lag heartbeat exhausted throttled throttled downstream #82646aaf ⏎ 2026-06-20T14:00:22Z [ERROR]
+[14] tool/append OUT: [[CTX_TURN 7 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~7066/9216 tokens]
+[14] user/append :: (log batch)
+[15] model/exec CMD: cat <<'EOF' >> /tmp/logs_0000.txt ⏎ 2026-06-20T14:03:00Z [INFO] cache-svc req=f9f54344 latency refused throttled rollback #ef7e8826 ⏎ 2026-06-20T14:03:01Z [WARN] auth-svc req=aa7e6829 handshake lag connection exhausted token evicted reset #939a7710 ⏎ 2026-06-20T14:03:02Z [ERROR] auth-svc req=d4b6c32
+[15] tool/append OUT: [[CTX_TURN 10 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~9225/9216 tokens — OVER; compact /tmp/.live_ctx/LIVE_CTX_MAIN.txt now]
+[15] user/append :: (log batch)
+[16] model/exec CMD: wc -l /tmp/logs_0000.txt && head -5 /tmp/logs_0000.txt && tail -5 /tmp/logs_0000.txt
+[16] tool/append OUT: [INFO] worker req=72a98003 lag latency cache retry expired deadlock expired #9d139e66 ⏎ 2026-06-20T14:03:19Z [INFO] worker req=0911aef4 expired timeout heartbeat pool upstream downstream #ae3920c8 ⏎  ⏎ (exit_code=0) ⏎ [context: ~11058/9216 tokens — OVER; compact /tmp/.live_ctx/LIVE_CTX_MAIN.txt now]
