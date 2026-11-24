@@ -1,5 +1,7 @@
 # Pilot results
 
+**New to the project?** Read [overview.md](overview.md) first (中文: [overview.zh.md](overview.zh.md)). It explains in plain language what is recorded, how, and how the sections below fit together.
+
 The record behind the summary in [PAPER_PLAN.md](../PAPER_PLAN.md). The uncut version of this file is in git history at commit `bf63cec`.
 
 **Setup for every run:** Qwen3.5-9B (4-bit, llama.cpp) running the reference CLM agent (commit `4831982`) on small ContextBench tasks, in Docker through Harbor, recorded by `ctxvc`, on one 16 GB Mac. The context budget is 8,192 tokens (limit 7,168). Histories are in `runs/trials/<trial>/ctxvc/`, which is not in the repository.

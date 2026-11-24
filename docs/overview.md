@@ -1,0 +1,119 @@
+# What this project is doing, in plain language
+
+中文版: [overview.zh.md](overview.zh.md)
+
+**In one sentence:** when a model is allowed to tidy its own context, it loses things. We keep a recording of every change to that context and ask two questions. Can the recording show exactly how something was lost? And will the model go back to the recording to get it back?
+
+## The idea
+
+- **A model's context is a small desk.** Not everything fits on it.
+- **CLM, the paper we build on, lets the model tidy its own desk.** The context is a text file the model can edit, so it can delete what it thinks it no longer needs.
+- **Two things go wrong.** What it throws away by mistake is gone, and nobody can see what it threw away or why.
+
+## What ctxvc adds
+
+Every time something changes the desk, the harness takes a photo and files it in a cabinet. The photo is a git commit and the cabinet is a git repository.
+
+There is one original and, optionally, one copy:
+
+| | Where it lives | Who uses it | Can the model change it? |
+|---|---|---|---|
+| **The original** | On the host, outside the container: `runs/trials/<trial>/ctxvc/history.git` | Us. Read a run back, find the step where something was lost, rewind and re-run | No. The model cannot reach it |
+| **The copy** | Inside the container | The model. Look up what it used to have | It can damage its copy. The original is unaffected |
+
+- **The original is always recorded.**
+- **The copy is a switch,** and it has had two forms:
+  - `ctxvc_recall=true`: a folder, `/tmp/.ctx_removed/`, holding the text that was removed from the context. Sections 3 to 10 of the results use this one.
+  - `ctxvc_git=true`: the whole history as a git repository, `/tmp/.ctx_history.git`. Section 11 uses this one.
+
+## How a photo is taken
+
+- **The context is text in one file** (`LIVE_CTX_MAIN.txt`), so a photo is a commit of that file.
+- **A commit is made at every event:** the task delivers something, the model runs a command, the model edits its context, the harness accepts or rejects that edit, the harness sends a reminder, the harness rolls turns back.
+- **Each commit says who did it and at which step.** For a model edit it also keeps the command and the reason the model gave.
+- **This is ctxvc's own code on top of plain git.** Harbor only starts the Docker container, runs the task and grades it. It takes no snapshots.
+
+## How rewinding works (a "fork")
+
+A fork continues a recorded run from an earlier commit, on a new branch. It is not a saved container. The state is rebuilt:
+
+1. **Context:** taken from the commit, exactly as it was.
+2. **Files in the container:** a fresh container is started and the recorded commands are re-run in order. Each output is compared with the one recorded.
+3. **Task:** advanced to the operation the original run had reached.
+4. **Then the model continues from there.**
+
+Two continuations from the same commit that differ in one thing are a paired experiment. For example: the same moment, with the copy and without it.
+
+The rebuilt state is checked, not assumed. In the forks so far most re-run commands matched, and the ones that differed were listings and searches that write nothing (results, section 4).
+
+## What is not changed
+
+The CLM code, the model, the tasks and the grader are used as they are. ctxvc wraps the CLM harness from outside and edits none of it.
+
+When the model's copy is switched on, two things are added:
+
+1. **A paragraph in the system prompt** that says the copy exists and how to read it. Without it the model has no way to know.
+2. **For the git form, git in the container,** so those tasks use an image with git installed (`ctxvc-git`).
+
+A **method text** is a separate, optional thing: step-by-step instructions appended to the task. Whether it is there is something an experiment varies, not part of the recording.
+
+## Why not use an existing tool
+
+Each existing tool lacks something we need. This summary follows [PAPER_PLAN.md](../PAPER_PLAN.md#the-claim), which has the links.
+
+| Tool | What it has | What it lacks for us |
+|---|---|---|
+| The CLM harness's own log | A snapshot at each model call, with the edit command and the reasoning | The file as the model left it, edits the harness rejected, and turns dropped by a rollback |
+| nachalnik | An event log, with undo and fork for the model | Blame (who wrote this text) and bisect (which step broke it) |
+| context-audit | A hash-chained log of diffs for a CLM-style file | Its one run did not use the CLM harness |
+| Scroll | A read-only log written by the harness, with recovery by address | Listed in the plan as prior work, with no gap named |
+
+What we need in one place:
+
+1. **A complete record.** The main finding is a note the model wrote that says data was saved when it was not. Showing that takes every edit as the model made it, with its command and its reason, including the edits that were rejected.
+2. **Rewind and re-run.** To show that the copy repairs a loss, the same moment has to be run several times with it and several times without.
+3. **No change to the paper's code.** Then the results compare directly with the paper's.
+
+The tool is not the claim of the paper. A commit log for a context exists in pieces already. The claim is what the log lets us see.
+
+## The results so far, as one story
+
+The section numbers are those of [results.md](results.md). The task in all of them is the key-value task described below.
+
+| Section | What was tried | What happened |
+|---|---|---|
+| 1 | Give the model the paper's step-by-step method text | Full marks, nothing lost. Nothing to study |
+| 2 | Give it no instructions and no reminders | It never tidied. The context filled up. Score 0 |
+| 3 | Only remind it that the context is filling up, and drop the newest turns when it overflows | It tidied on its own and **lost data in all three runs** |
+| 4 | Rewind to the moment a lost value was asked for. Three continuations with the copy, three without | With the copy 5 of 6 correct, without it 0 of 6 |
+| 5 | At the moment of an edit, tell the model where the removed text went | No change. The model did not look |
+| 6 | Trace one note through a run | **The model's notes said all nine batches were saved. One was.** The claim started at step 2 and survived every later edit, even after the model noticed |
+| 7, 8 | Record the files in the container as well | The notes can be put beside the disk at each commit. Reading the commands alone gets the disk wrong |
+| 9 | Refuse any edit that deletes data saved nowhere | The right edits were refused. The score stayed 0, because the model still did not save or look |
+| 10 | When the model's search misses, say where the line is | 5 of 6 |
+| 11 | Give the history as a git repository | Told only that it exists: 0 of 6 and never used. Told exactly how: 5 of 6 |
+
+## Where that leaves us
+
+**The record always had the lost data. What decided the score was whether the model looked.** It looked when it was told exactly where (section 10) or exactly how (section 11), and almost never on its own.
+
+The open question is how little it takes to get the model to look.
+
+## Words that keep coming up
+
+| Word | Meaning |
+|---|---|
+| Context | The text the model can see when it produces its next step |
+| Budget | How large the context may get. In these runs 8,192 tokens, with a hard limit at 7,168 |
+| Edit | The model changing its own context file |
+| Reminder (nudge) | A message from the harness that the context is filling up |
+| Rollback | The harness dropping the newest turns because the context went over the limit |
+| Key-value task | The model is given 180 lines `SET <key> = <value>` in 9 batches, more than fits. Then it is asked for 6 of the values |
+| Seed (42, 43, 44) | Which set of random data. A different seed is the same task with different keys and values |
+| Arm | One group in a comparison, for example "with the method text" |
+| Method text (skill) | Step-by-step instructions appended to the task |
+| Recall | The first form of the model's copy: the folder of removed text |
+| Fork | Rewind to a commit and continue from there |
+| Trial | One run of one task |
+| Harness | The program around the model: it sends the context, runs the model's commands and enforces the budget |
+| Harbor | The framework that runs a trial in a Docker container and grades it |
