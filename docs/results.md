@@ -310,24 +310,52 @@ Consequence: for this model, guarding the model's edits cannot raise the score. 
 - **Retention did not change.** Rollbacks still removed most batches (6 rollbacks, 2 applied edits). The data was in the removed copy, as in every earlier run; the difference is that the model was told where, at the moment its search missed.
 - **Limits:** one run, one seed, one model. The hint arm also adds a paragraph to the system prompt. A repeat on seeds 42 and 43, and paired forks from the commit where the first lookup arrives (hint on and off), are needed before calling it an effect.
 
-## 11. Git history: `ctxvc_git=true`, with and without the method text
+## 11. Does the model use a git history of its own context?
 
-`ctxvc_git=true` gives the model a git repository of its own context, `/tmp/.ctx_history.git` (the file `context.txt`, one commit before each of its commands), and adds a paragraph to the system prompt with the `git log -S`, `git show` and rewind commands. The question: does the model use it?
+**In one sentence:** when the model was only told that git was there, it never used it and answered nothing; when it was told exactly how, it used git for every answer and got 5 of 6 right.
 
-Both runs: seed 44, the settings of `scripts/run_pilot.sh` (reminders and rollbacks on, `skill=none`), tasks built with `IMAGE=ctxvc-git:3.12-slim`, no recall and no disk recording. The second run's tasks were also built with `METHOD=ctxvc/skills/kv_store_git.md`. Both histories verify.
+### The setup
 
-| | Prompt paragraph only (`git-44`) | Plus the method text (`git-method-44`) |
+- **The task** is the key-value task of sections 3 to 10. The model receives 180 lines of the form `SET K00042 = <some words>`, in 9 chunks of 20. Its context may not grow past about 7,000 tokens, far less than all 180 lines, so it has to throw lines away as it goes. After the chunks it is asked for 6 of the values (`GET K00042`) and must print each one exactly.
+- **What git adds** (`ctxvc_git=true`): before each of the model's commands, the harness commits the model's context to a git repository the model can read, `/tmp/.ctx_history.git`. A line the model deletes from its context is still in git, and one command brings it back: `git -C /tmp/.ctx_history.git log -p -S 'SET K00042 ='`.
+- **Two runs**, with the same model (Qwen3.5-9B, 4-bit, on a laptop), the same task and the same data (seed 44):
+  1. **Told only.** A paragraph in the system prompt says the history exists and lists the git commands.
+  2. **Told how.** The same, plus a method text appended to the task (`ctxvc/skills/kv_store_git.md`) with the exact steps: cut each chunk out of the context as soon as it arrives, and answer each question with the git command above.
+
+### What happened
+
+| | 1. Told only | 2. Told how |
 |---|---|---|
-| Score | 0.00 (0 of 6 answered) | **0.83 (5 of 6 correct)** |
-| Operations delivered | 11 of 15, ended at the budget wall | 15 of 15 |
-| Steps / model edits | 37 / 7 | 28 / 12 |
-| Commands that touched the git history | 0 | 6, one `git log -p -S 'SET <key> ='` per lookup |
-| Batches cut by a model edit with no saved copy | 3 (K00020-39, K00040-59, K00100-119) | 9 of 9, each on the turn after it arrived, as the method says |
-| Wall time | 40 min | 16 min |
+| Questions answered correctly | **0 of 6** | **5 of 6** |
+| Git commands the model ran | 0 | 6, one per question |
+| Chunks deleted with no copy outside git | 3 | 9, all of them, as instructed |
+| How it ended | Context full after 2 of the 6 questions had arrived | All 6 questions arrived |
+| Time | 40 min | 16 min |
 
-- **With the paragraph alone the model never used git.** No command touched the history and no reasoning mentioned it. It saved batches to `/tmp/kv_store.txt` by hand and cut three before saving them. At step 10 its notes said "keys 20-39 stored", which they were not; at step 16 it wrote "keys 20-39 (not in file - file truncated)". It saw the loss and did not look in the history, which held every line.
-- **With the method text it followed the recipe.** It cut every batch with the given heredoc and never wrote a file. For each lookup it ran the given `git log -p -S` command, which returned that one line, and then printed the ANSWER block. All six values it retrieved matched the delivered lines.
-- **The miss was the last lookup, K00122.** The lookup returned the line at 6,604 of 7,168 tokens. Under the urgent reminder the model compacted first, its note listed K00122 as answered, and it never printed the block. The method text cuts SET-BATCH turns and says nothing about GET and ANSWER turns, which piled up over the six lookups.
-- **Limits:** one run per arm, one seed. The method text gives the exact cut and lookup commands, so the second run shows the model can use the history when told how, not that it chooses to. The score equals the lookup hint's on this seed (section 10), which missed a different key (K00075). Next: seeds 42 and 43 for both arms, and a middle arm that names the lookup command without the cut recipe.
+**Run 1, told only.** The model tried to keep the data itself by copying chunks into a file, `/tmp/kv_store.txt`. It deleted three chunks (keys 20-59 and 100-119) from its context before copying them. Its notes then said they were stored:
 
-Trajectories of both runs (harness, RevBench format, per-turn export, ledger): [trajectories/](../trajectories/).
+> `SET-BATCH 001#e8f694f2: keys 20-39 stored.` (step 10)
+
+Six steps later it noticed they were not:
+
+> `SET-BATCH 001: keys 20-39 (not in file - file truncated).` (step 16)
+
+All of those lines were in git the whole time. In 62 messages it never ran a git command and never mentioned git. Its context filled up after 2 of the 6 questions had arrived, and it answered none.
+
+**Run 2, told how.** It followed the steps. Each chunk was cut out of its context as soon as it arrived, so the context stayed small. For each question it ran the git command and got back exactly one line, for example:
+
+```
+git -C /tmp/.ctx_history.git log -p -S 'SET K00075 =' | grep -m1 '^[-+]SET K00075 ='
+-SET K00075 = thistle russet boulder trellis ember crimson ...
+```
+
+and then printed the answer. Five answers were correct. It found the sixth (K00122) in git too, but by then its context was 92% full: the method text says to cut chunks and says nothing about cutting old questions and answers, which piled up. Warned that it was about to run out, it tidied up first, its reasoning counted K00122 as already answered, and it never printed it.
+
+### What it means
+
+- The model does not reach for its history on its own, even right after it has noticed data missing. Being told the history exists was not enough.
+- When told how, git works as its memory: every lookup returned the right line.
+- Run 2 shows that the model *can* use the history, not that it *chooses* to, since the method text tells it exactly what to type. What lies between is open: for example, naming only the lookup command.
+- One run each, on one data seed. Seeds 42 and 43 and the log-triage task are next.
+
+The step-by-step records of both runs are in [trajectories/](../trajectories/). Start with `ledger.txt`.

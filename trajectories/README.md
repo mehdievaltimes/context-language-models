@@ -1,11 +1,13 @@
 # Trajectories of the git-history runs on seed 44
 
-The two runs of [docs/results.md](../docs/results.md#11-git-history-ctxvc_gittrue-with-and-without-the-method-text), section 11. Qwen3.5-9B (4-bit, llama.cpp), key-value task with 180 records and 6 lookups, seed 44, 8,192-token budget, `ctxvc_git=true`.
+The two runs of [docs/results.md](../docs/results.md#11-does-the-model-use-a-git-history-of-its-own-context), section 11. Qwen3.5-9B (4-bit, llama.cpp), key-value task with 180 records and 6 lookups, seed 44, 8,192-token budget, `ctxvc_git=true`.
 
 | Folder | Arm | Score |
 |---|---|---|
-| `git-44/` | System-prompt paragraph only | 0.00 (0 of 6) |
-| `git-method-44/` | Plus `METHOD=ctxvc/skills/kv_store_git.md` | 0.83 (5 of 6) |
+| `git-44/` | Told only: a paragraph in the system prompt | 0.00 (0 of 6) |
+| `git-method-44/` | Told how: plus the method text `ctxvc/skills/kv_store_git.md` | 0.83 (5 of 6) |
+
+**Start with `ledger.txt`**: it is plain text and shows, for each chunk of 20 values, when the model saw it, whether it saved it, and when it deleted it, then the notes the model left at each edit. `trajectory.ctx.json` has everything: what the model saw, thought and typed at every step.
 
 Each folder holds:
 
