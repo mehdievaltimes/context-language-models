@@ -433,6 +433,8 @@ git -C /tmp/.ctx_history.git log -p --format= | grep '^+[^+-]' | sort -u | grep 
 
 gives the right number for all nine count questions of the three seeds. That includes seed 44, where the model never ran the count command.
 
+`generic_git.md` now gives this command, with the rule for writing the pattern. The runs in this section used the earlier version. The git method is being run again with the corrected version, on the same three seeds (trials `lt-gitfix-<seed>`).
+
 ### The lookups
 
 In seeds 42 and 43 each lookup took one command, for example

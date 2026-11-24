@@ -41,9 +41,13 @@ guess and never answer from memory. Print little, because what you print counts 
   `git -C /tmp/.ctx_history.git log -p -S 'TEXT' | grep -m3 'TEXT'`
   (a `+` line is where it entered your context, a `-` line where you cut it);
 - to count lines of some kind across everything you were ever given:
-  `git -C /tmp/.ctx_history.git log -p --format= | grep '^+' | sort -u | grep -c 'PATTERN'`.
-  Match the text the question names, exactly. Your own commands and notes are in the history too,
-  so make the pattern specific to the data lines; `sort -u` drops lines that appear twice.
+  `git -C /tmp/.ctx_history.git log -p --format= | grep '^+[^+-]' | sort -u | grep -c 'PATTERN'`.
+  The question and the output of your own searches are in the history too, so the pattern must
+  match the data lines only. `^+[^+-]` drops the copies your searches printed, and `sort -u` drops
+  a line that entered twice. Write PATTERN as the words stand in a data line, side by side, not as
+  the question puts them: for lines of level `[ERROR]` from service `db-proxy`, a data line reads
+  `... [ERROR] db-proxy req=...`, so use `'\[ERROR\] db-proxy '`, never `'\[ERROR\].*db-proxy'`,
+  which the question itself matches.
 
 Never print a whole version of `context.txt`, and never `cat` or `grep` the mirror file: a dump
 puts a second copy of a block into your context, and an edit can then land on the stale copy.
