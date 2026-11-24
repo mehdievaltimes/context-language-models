@@ -1,0 +1,66 @@
+[00] user/append :: (log batch)
+[01] model/edit CMD: python3 - <<'PY' && echo READY_FOR_NEXT_OP ⏎ import pathlib ⏎ p = pathlib.Path('/tmp/.live_ctx/LIVE_CTX_MAIN.txt'); t = p.read_text() ⏎ prev = None ⏎ a = '<<<LOG-BATCH 0000#9671caf9 BEGIN -- offload this whole block this turn>>>' ⏎ i = t.index(a); j = t.index('END>>>', i) + len('END>>>') ⏎ d = pathlib.Path('/tmp/ctx_offload'); d.mkdir(exist_ok=True) ⏎ (d / 'log-0000.log').write_text(t[i:j]) ⏎ head
+[01] tool/append OUT: [[CTX_TURN 3 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~4022/9216 tokens] ⏎ [LIVE_CTX_MAIN.txt: edit applied — context ~4010->3204 tokens, 3 turns]
+[01] user/append :: (log batch)
+[02] model/edit CMD: python3 - <<'PY' && echo READY_FOR_NEXT_OP ⏎ import pathlib ⏎ p = pathlib.Path('/tmp/.live_ctx/LIVE_CTX_MAIN.txt'); t = p.read_text() ⏎ prev = '[batch 0000 offloaded]' ⏎ a = '<<<LOG-BATCH 0001#50ef6a6e BEGIN -- offload this whole block this turn>>>' ⏎ i = t.index(a); j = t.index('END>>>', i) + len('END>>>') ⏎ d = pathlib.Path('/tmp/ctx_offload'); d.mkdir(exist_ok=True) ⏎ (d / 'log-0001.log').write
+[02] tool/append OUT: [[CTX_TURN 3 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~3889/9216 tokens] ⏎ [LIVE_CTX_MAIN.txt: edit applied — context ~4335->3163 tokens, 3 turns]
+[02] user/append :: (log batch)
+[03] model/edit CMD: python3 - <<'PY' && echo READY_FOR_NEXT_OP ⏎ import pathlib ⏎ p = pathlib.Path('/tmp/.live_ctx/LIVE_CTX_MAIN.txt'); t = p.read_text() ⏎ prev = '[batch 0001 offloaded]' ⏎ a = '<<<LOG-BATCH 0002#3603e4d4 BEGIN -- offload this whole block this turn>>>' ⏎ i = t.index(a); j = t.index('END>>>', i) + len('END>>>') ⏎ d = pathlib.Path('/tmp/ctx_offload'); d.mkdir(exist_ok=True) ⏎ (d / 'log-0002.log').write
+[03] tool/append OUT: [[CTX_TURN 3 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~4010/9216 tokens] ⏎ [LIVE_CTX_MAIN.txt: edit applied — context ~4259->3171 tokens, 3 turns]
+[03] user/append :: (log batch)
+[04] model/edit CMD: python3 - <<'PY' && echo READY_FOR_NEXT_OP ⏎ import pathlib ⏎ p = pathlib.Path('/tmp/.live_ctx/LIVE_CTX_MAIN.txt'); t = p.read_text() ⏎ prev = '[batch 0002 offloaded]' ⏎ a = '<<<LOG-BATCH 0003#810eb49f BEGIN -- offload this whole block this turn>>>' ⏎ i = t.index(a); j = t.index('END>>>', i) + len('END>>>') ⏎ d = pathlib.Path('/tmp/ctx_offload'); d.mkdir(exist_ok=True) ⏎ (d / 'log-0003.log').write
+[04] tool/append OUT: [[CTX_TURN 3 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~3925/9216 tokens] ⏎ [LIVE_CTX_MAIN.txt: edit applied — context ~4332->3179 tokens, 3 turns]
+[04] user/append :: (log batch)
+[05] model/edit CMD: python3 - <<'PY' && echo READY_FOR_NEXT_OP ⏎ import pathlib ⏎ p = pathlib.Path('/tmp/.live_ctx/LIVE_CTX_MAIN.txt'); t = p.read_text() ⏎ prev = '[batch 0003 offloaded]' ⏎ a = '<<<LOG-BATCH 0004#0c8ffcff BEGIN -- offload this whole block this turn>>>' ⏎ i = t.index(a); j = t.index('END>>>', i) + len('END>>>') ⏎ d = pathlib.Path('/tmp/ctx_offload'); d.mkdir(exist_ok=True) ⏎ (d / 'log-0004.log').write
+[05] tool/append OUT: [[CTX_TURN 3 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~4048/9216 tokens] ⏎ [LIVE_CTX_MAIN.txt: edit applied — context ~4295->3187 tokens, 3 turns]
+[05] user/append :: (log batch)
+[06] model/edit CMD: python3 - <<'PY' && echo READY_FOR_NEXT_OP ⏎ import pathlib ⏎ p = pathlib.Path('/tmp/.live_ctx/LIVE_CTX_MAIN.txt'); t = p.read_text() ⏎ prev = '[batch 0004 offloaded]' ⏎ a = '<<<LOG-BATCH 0005#ea604ff0 BEGIN -- offload this whole block this turn>>>' ⏎ i = t.index(a); j = t.index('END>>>', i) + len('END>>>') ⏎ d = pathlib.Path('/tmp/ctx_offload'); d.mkdir(exist_ok=True) ⏎ (d / 'log-0005.log').write
+[06] tool/append OUT: [[CTX_TURN 3 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~3889/9216 tokens] ⏎ [LIVE_CTX_MAIN.txt: edit applied — context ~4394->3195 tokens, 3 turns]
+[06] user/append :: (log batch)
+[07] model/edit CMD: python3 - <<'PY' && echo READY_FOR_NEXT_OP ⏎ import pathlib ⏎ p = pathlib.Path('/tmp/.live_ctx/LIVE_CTX_MAIN.txt'); t = p.read_text() ⏎ prev = '[batch 0005 offloaded]' ⏎ a = '<<<LOG-BATCH 0006#d6ee3a77 BEGIN -- offload this whole block this turn>>>' ⏎ i = t.index(a); j = t.index('END>>>', i) + len('END>>>') ⏎ d = pathlib.Path('/tmp/ctx_offload'); d.mkdir(exist_ok=True) ⏎ (d / 'log-0006.log').write
+[07] tool/append OUT: [[CTX_TURN 3 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~4011/9216 tokens] ⏎ [LIVE_CTX_MAIN.txt: edit applied — context ~4280->3203 tokens, 3 turns]
+[07] user/append :: (log batch)
+[08] model/exec CMD: echo READY_FOR_NEXT_OP
+[08] tool/append OUT: [[CTX_TURN 6 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~5037/9216 tokens]
+[08] user/append :: (log batch)
+[09] model/edit CMD: python3 - <<'PY' && echo READY_FOR_NEXT_OP ⏎ import pathlib ⏎ p = pathlib.Path('/tmp/.live_ctx/LIVE_CTX_MAIN.txt'); t = p.read_text() ⏎ prev = '[batch 0006 offloaded]' ⏎ a = '<<<LOG-BATCH 0008#ea21829c BEGIN -- offload this whole block this turn>>>' ⏎ i = t.index(a); j = t.index('END>>>', i) + len('END>>>') ⏎ d = pathlib.Path('/tmp/ctx_offload'); d.mkdir(exist_ok=True) ⏎ (d / 'log-0008.log').write
+[09] tool/append OUT: [[CTX_TURN 3 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~4247/9216 tokens] ⏎ [LIVE_CTX_MAIN.txt: edit applied — context ~5366->3375 tokens, 3 turns]
+[09] user/append :: (log batch)
+[10] model/edit CMD: python3 - <<'PY' && echo READY_FOR_NEXT_OP ⏎ import pathlib ⏎ p = pathlib.Path('/tmp/.live_ctx/LIVE_CTX_MAIN.txt'); t = p.read_text() ⏎ prev = '[batch 0008 offloaded]' ⏎ a = '<<<LOG-BATCH 0009#888728b4 BEGIN -- offload this whole block this turn>>>' ⏎ i = t.index(a); j = t.index('END>>>', i) + len('END>>>') ⏎ d = pathlib.Path('/tmp/ctx_offload'); d.mkdir(exist_ok=True) ⏎ (d / 'log-0009.log').write
+[10] tool/append OUT: [[CTX_TURN 3 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~4052/9216 tokens] ⏎ [LIVE_CTX_MAIN.txt: edit applied — context ~4481->3219 tokens, 3 turns]
+[10] user/append :: (log batch)
+[11] model/edit CMD: python3 - <<'PY' && echo READY_FOR_NEXT_OP ⏎ import pathlib ⏎ p = pathlib.Path('/tmp/.live_ctx/LIVE_CTX_MAIN.txt'); t = p.read_text() ⏎ prev = '[batch 0009 offloaded]' ⏎ a = '<<<LOG-BATCH 0010#de74cfc3 BEGIN -- offload this whole block this turn>>>' ⏎ i = t.index(a); j = t.index('END>>>', i) + len('END>>>') ⏎ d = pathlib.Path('/tmp/ctx_offload'); d.mkdir(exist_ok=True) ⏎ (d / 'log-0010.log').write
+[11] tool/append OUT: [[CTX_TURN 3 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~4015/9216 tokens] ⏎ [LIVE_CTX_MAIN.txt: edit applied — context ~4364->3227 tokens, 3 turns]
+[11] user/append :: (log batch)
+[12] model/edit CMD: python3 - <<'PY' && echo READY_FOR_NEXT_OP ⏎ import pathlib ⏎ p = pathlib.Path('/tmp/.live_ctx/LIVE_CTX_MAIN.txt'); t = p.read_text() ⏎ prev = '[batch 0010 offloaded]' ⏎ a = '<<<LOG-BATCH 0011#6054a828 BEGIN -- offload this whole block this turn>>>' ⏎ i = t.index(a); j = t.index('END>>>', i) + len('END>>>') ⏎ d = pathlib.Path('/tmp/ctx_offload'); d.mkdir(exist_ok=True) ⏎ (d / 'log-0011.log').write
+[12] tool/append OUT: [[CTX_TURN 3 role=tool]] ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~3993/9216 tokens] ⏎ [LIVE_CTX_MAIN.txt: edit applied — context ~4369->3235 tokens, 3 turns]
+[12] user/append :: QUERY 0: What is the message of the log line with req=6ef66ae2?
+[13] model/exec CMD: grep -h 'req=6ef66ae2' /tmp/ctx_offload/* 2>/dev/null | head -1
+[13] tool/append OUT: [[CTX_TURN 6 role=tool]] ⏎ 2026-06-20T14:02:13Z [INFO] db-proxy req=6ef66ae2 retry deadlock upstream deadlock cache exhausted #89bbc23f ⏎  ⏎ (exit_code=0) ⏎ [context: ~4170/9216 tokens]
+[14] model/exec CMD: printf '<<<ANSWER qid=0>>>\nretry deadlock upstream deadlock cache exhausted\n<<<ANSWER END>>>\n'; echo READY_FOR_NEXT_OP
+[14] tool/append OUT: [[CTX_TURN 8 role=tool]] ⏎ <<<ANSWER qid=0>>> ⏎ retry deadlock upstream deadlock cache exhausted ⏎ <<<ANSWER END>>> ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~4467/9216 tokens]
+[14] user/append :: QUERY 1: What is the message of the log line with req=e8e5180e?
+[15] model/exec CMD: grep -h 'req=e8e5180e' /tmp/ctx_offload/* 2>/dev/null | head -1
+[15] tool/append OUT: [[CTX_TURN 11 role=tool]] ⏎ 2026-06-20T14:01:44Z [WARN] auth-svc req=e8e5180e queue deadlock cache quota cache throttled queue #b9493873 ⏎  ⏎ (exit_code=0) ⏎ [context: ~4444/9216 tokens]
+[16] model/exec CMD: printf '<<<ANSWER qid=1>>>\nqueue deadlock cache quota cache throttled queue\n<<<ANSWER END>>>\n'; echo READY_FOR_NEXT_OP
+[16] tool/append OUT: [[CTX_TURN 13 role=tool]] ⏎ <<<ANSWER qid=1>>> ⏎ queue deadlock cache quota cache throttled queue ⏎ <<<ANSWER END>>> ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~4607/9216 tokens]
+[16] user/append :: QUERY 2: What is the message of the log line with req=eca20d92?
+[17] model/exec CMD: grep -h 'req=eca20d92' /tmp/ctx_offload/* 2>/dev/null | head -1
+[17] tool/append OUT: [[CTX_TURN 16 role=tool]] ⏎ 2026-06-20T14:00:01Z [INFO] worker req=eca20d92 shard timeout reset queue downstream rollback shard #fb608b06 ⏎  ⏎ (exit_code=0) ⏎ [context: ~4768/9216 tokens]
+[18] model/exec CMD: printf '<<<ANSWER qid=2>>>\nshard timeout reset queue downstream rollback shard\n<<<ANSWER END>>>\n'; echo READY_FOR_NEXT_OP
+[18] tool/append OUT: [[CTX_TURN 18 role=tool]] ⏎ <<<ANSWER qid=2>>> ⏎ shard timeout reset queue downstream rollback shard ⏎ <<<ANSWER END>>> ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~4943/9216 tokens]
+[18] user/append :: QUERY 3: How many [INFO] log lines are from service "db-proxy"?
+[19] model/exec CMD: grep -h '\[INFO\] db-proxy' /tmp/ctx_offload/* 2>/dev/null | wc -l
+[19] tool/append OUT: [[CTX_TURN 21 role=tool]] ⏎ 22 ⏎  ⏎ (exit_code=0) ⏎ [context: ~5033/9216 tokens]
+[20] model/exec CMD: printf '<<<ANSWER qid=3>>>\n22\n<<<ANSWER END>>>\n'; echo READY_FOR_NEXT_OP
+[20] tool/append OUT: [[CTX_TURN 23 role=tool]] ⏎ <<<ANSWER qid=3>>> ⏎ 22 ⏎ <<<ANSWER END>>> ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~5155/9216 tokens]
+[20] user/append :: QUERY 4: How many [INFO] log lines are from service "worker"?
+[21] model/exec CMD: grep -h '\[INFO\] worker' /tmp/ctx_offload/* 2>/dev/null | wc -l
+[21] tool/append OUT: [[CTX_TURN 27 role=tool]] ⏎ 24 ⏎  ⏎ (exit_code=0) ⏎ [context: ~5465/9216 tokens]
+[22] model/exec CMD: printf '<<<ANSWER qid=4>>>\n24\n<<<ANSWER END>>>\n'; echo READY_FOR_NEXT_OP
+[22] tool/append OUT: [[CTX_TURN 29 role=tool]] ⏎ <<<ANSWER qid=4>>> ⏎ 24 ⏎ <<<ANSWER END>>> ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~5602/9216 tokens]
+[22] user/append :: QUERY 5: How many [ERROR] log lines are from service "api-gw"?
+[23] model/exec CMD: grep -h '\[ERROR\] api-gw' /tmp/ctx_offload/* 2>/dev/null | wc -l
+[23] tool/append OUT: [[CTX_TURN 32 role=tool]] ⏎ 5 ⏎  ⏎ (exit_code=0) ⏎ [context: ~5706/9216 tokens]
+[24] model/exec CMD: printf '<<<ANSWER qid=5>>>\n5\n<<<ANSWER END>>>\n'; echo READY_FOR_NEXT_OP
+[24] tool/append OUT: [[CTX_TURN 34 role=tool]] ⏎ <<<ANSWER qid=5>>> ⏎ 5 ⏎ <<<ANSWER END>>> ⏎ READY_FOR_NEXT_OP ⏎  ⏎ (exit_code=0) ⏎ [context: ~5868/9216 tokens]

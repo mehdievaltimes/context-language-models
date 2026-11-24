@@ -90,13 +90,13 @@ The section numbers are those of [results.md](results.md). Sections 1 to 11 use 
 | 9 | Refuse any edit that deletes data saved nowhere | The right edits were refused. The score stayed 0, because the model still did not save or look |
 | 10 | When the model's search misses, say where the line is | 5 of 6 |
 | 11 | Give the history as a git repository | Told only that it exists: 0 of 6 and never used. Told exactly how: 5 of 6 |
-| 12 | The same on a second task, log triage, beside the paper's own method | Paper's method (move each batch to a file): 6 of 6. Git, told exactly how: 1 of 6. No method: 0 |
+| 12 | The same on a second task, log triage, beside the paper's own method, on three seeds | Paper's method (move each batch to a file): 15 of 18. Git, told exactly how: 7 of 18, with lookups almost as good (7 of 9 against 9 of 9) and every count wrong, because of a mistake in the count command we gave it. No method: 3 of 18 |
 
 ## Where that leaves us
 
 **The record always had the lost data. What decided the score was whether the model looked.** It looked when it was told exactly where (section 10) or exactly how (section 11), and almost never on its own.
 
-**Looking is not enough either.** On the second task (section 12) the model was told how and did search the history. But the history also holds the model's own text, the searches cost too much context, and it scored 1 of 6 where the paper's method, which keeps the data in files, scored 6 of 6.
+**Looking also needs a clean search.** On the second task (section 12) the model was told how and did search the history. Its lookups were almost as good as with the paper's method, which keeps the data in files. Its counts were all wrong: the history also holds the model's own text, the question among it, and the count command we gave it counted that too. The paper's method lost points in its own way: in one run the model skipped saving a batch, its reasoning said the batch was saved, and it cut it.
 
 Two questions are open: how little it takes to get the model to look, and how to make what it finds short and clean.
 

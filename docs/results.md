@@ -364,67 +364,116 @@ The step-by-step records of both runs are in [trajectories/](../trajectories/). 
 
 ## 12. The same comparison on a second task: log triage
 
-**In one sentence:** on this task the paper's method (move each batch to a file, answer with `grep`) got 6 of 6, the git method got 1 of 6, and no method got 0.
+**In one sentence:** over three seeds the paper's method got 15 of 18 questions, the git method 7 of 18 and no method 3 of 18. The git method's lookups were almost as good as the paper's (7 of 9 against 9 of 9). All nine of its counts were wrong because of a mistake in the count command we gave it, not because of the model.
 
 ### The setup
 
-- **The task.** The model receives 240 log lines in 12 batches of 20, then 6 questions. Three are lookups (the message of the line with a given `req=` id) and three are counts (how many `[ERROR]` lines come from a given service). The budget is 10,240 tokens (limit 9,216), a little more than the key-value runs, because the method texts are longer.
-- **Three runs**, with the same model and the same data (seed 44), that differ only in the method text appended to the task:
+- **The task.** The model receives 240 log lines in 12 batches of 20, then 6 questions. Three are lookups (the message of the line with a given `req=` id) and three are counts (how many lines of a given level, such as `[ERROR]`, come from a given service). The budget is 10,240 tokens (limit 9,216), a little more than the key-value runs, because the method texts are longer.
+- **Three methods**, with the same model, that differ only in the method text appended to the task:
   1. **None.**
   2. **Paper:** ContextBench's own `log_triage.md`. Move each batch into a file under `/tmp/ctx_offload/` and cut it from the context. Answer with `grep` over those files.
   3. **Git:** `ctxvc/skills/generic_git.md`, with `ctxvc_git=true`. Cut each batch and save nothing. Answer from the git history with `git log -p`.
 - Methods 2 and 3 have the same shape: one command to run when a batch arrives, and search commands for the questions. They differ in where the cut text goes and how it is found again.
+- **Three seeds** (42, 43, 44), so three sets of log lines and questions. Each method ran once on each.
 
-### What happened
+### The scores
 
-| | 1. None | 2. Paper | 3. Git |
+| Seed | 1. None | 2. Paper | 3. Git |
 |---|---|---|---|
-| Questions answered correctly | **0 of 6** | **6 of 6** | **1 of 6** (1 of 3 lookups, 0 of 3 counts) |
-| Operations delivered, of 18 | 11, no question reached | 18 | 18 |
-| Model steps | 16 | 31 | 46 |
-| Context edits by the model | 0 | 12 | 14 |
-| Rollbacks by the harness | 6 | 0 | 6 |
-| Context when the first question arrived | n/a | about 3,200 tokens, 3 turns | about 6,000 tokens, 23 turns |
-| Time | 34 min | 19 min | 34 min |
+| 42 | 1 of 6 | 5 of 6 | 3 of 6 |
+| 43 | 2 of 6 | 4 of 6 | 3 of 6 |
+| 44 | 0 of 6 | 6 of 6 | 1 of 6 |
+| **All three** | **3 of 18** | **15 of 18** | **7 of 18** |
+| Lookups | 3 of 9 | 9 of 9 | 7 of 9 |
+| Counts | 0 of 9 | 6 of 9 | 0 of 9 |
 
-**Run 1, none.** As in section 2, the model saved each batch by retyping all twenty lines into a shell here-document, so each batch sat in its context twice. It never edited its context. It was over the limit by the third batch, the harness rolled turns back six times, and the run ended at the budget wall before any question arrived.
+| Run | Correct | Model steps | Edits by the model | Rollbacks | Context when the first question arrived | Time |
+|---|---|---|---|---|---|---|
+| None, 42 | 1 | 38 | 7 | 5 | 2,606 tokens, 6 turns | 46 min |
+| None, 43 | 2 | 60 | 8 | 3 | 2,416 tokens, 4 turns | 44 min |
+| None, 44 | 0 | 16 | 0 | 6 | no question arrived | 34 min |
+| Paper, 42 | 5 | 49 | 14 | 5 | 5,268 tokens, 6 turns | 32 min |
+| Paper, 43 | 4 | 24 | 11 | 0 | 3,235 tokens, 3 turns | 14 min |
+| Paper, 44 | 6 | 31 | 12 | 0 | 3,232 tokens, 3 turns | 19 min |
+| Git, 42 | 3 | 27 | 12 | 0 | 3,226 tokens, 3 turns | 14 min |
+| Git, 43 | 3 | 25 | 13 | 0 | 5,458 tokens, 17 turns | 17 min |
+| Git, 44 | 1 | 46 | 14 | 6 | 5,991 tokens, 23 turns | 34 min |
 
-**Run 2, paper.** The model ran the given command unchanged for all 12 batches. After each one its context was back to about 3,200 tokens and 3 turns. Each question took one `grep`, which returned one line or one number, and then the answer.
+### Why every git count was wrong: our command, not the model
 
-**Run 3, git.** Three things went wrong, in this order.
-
-1. **It rewrote the cut command.** From the third batch on, it replaced the line that also removes its own earlier turns,
-
-   ```
-   head = t[:t.index(prev) + len(prev)] if (prev and prev in t[:i]) else t[:i]
-   ```
-
-   with `head = t[:i]`. The batches were still cut, but its own commands and the harness's notes stayed, two more turns per batch. When the first question arrived the context held 5,991 tokens in 23 turns, against 3,232 tokens in 3 turns in run 2.
-
-2. **A search of the history returns more than the data.** The history holds the model's own turns as well as the log lines. Its first search for `req=1967c534` returned its own question and its own reasoning. It added `grep -v QUERY` and got the log line, twice: once as it entered the context and once as it was cut. It found the lines for questions 0 and 1 this way, and both were right.
-
-3. **The context overflowed and the rollbacks took over.** Printing the answer to question 1 put the context at 9,387 of 9,216 tokens. The harness dropped 11 turns, that answer among them. Five more rollbacks followed. From there the model lost its place:
-   - it tried three more times to print the answer to question 0;
-   - when question 2 arrived, it searched again for question 0's id, and never searched for question 2's;
-   - it never ran a command about question 3;
-   - twice it replaced its whole context with a summary written by hand.
-
-**The counts.** The method text gives one command that counts lines across the history. The model never ran it. For question 5 it listed the matching lines, concluded 6 (the answer is 5), and printed no answer. For question 4 it ran one search whose pattern matched nothing, and later wrote this into its own context by hand (the answer is 6):
+The method text gives this command for counting:
 
 ```
-<<<ANSWER qid=4>>>
-1
-<<<ANSWER END>>>
+git -C /tmp/.ctx_history.git log -p --format= | grep '^+' | sort -u | grep -c 'PATTERN'
 ```
 
-The grader found three answer blocks and one of them correct, question 0.
+In seeds 42 and 43 the model ran it for every count question, with a pattern such as `\[INFO\].*db-proxy` and without `sort -u`. Every answer was too high:
+
+| Seed | Question | Right answer | The model's answer |
+|---|---|---|---|
+| 42 | `[INFO]` lines from `db-proxy` | 24 | 27 |
+| 42 | `[ERROR]` lines from `db-proxy` | 8 | 9 |
+| 42 | `[WARN]` lines from `worker` | 17 | 18 |
+| 43 | `[INFO]` lines from `db-proxy` | 24 | 27 |
+| 43 | `[INFO]` lines from `worker` | 28 | 31 |
+| 43 | `[ERROR]` lines from `api-gw` | 5 | 6 |
+
+We ran the command again on the model's history as it stood when each question arrived. With or without `sort -u`, it gives the model's numbers. The extra lines are of two kinds:
+
+- **The question itself.** `QUERY 3: How many [INFO] log lines are from service "db-proxy"?` contains `[INFO]` and, further on, `db-proxy`. This adds one, every time.
+- **The output of an earlier lookup.** When a lookup had found a line of the same kind, it printed that line twice, as it was cut (`-2026-…`) and as it entered (`+2026-…`). That output entered the context too, so the history holds two more copies (`+-2026-…` and `++2026-…`). This adds two.
+
+`sort -u` removes neither kind, because neither is the same text as the log line.
+
+A command that keeps only lines added once and matches the log line's own text, with the level and the service side by side as a log line has them,
+
+```
+git -C /tmp/.ctx_history.git log -p --format= | grep '^+[^+-]' | sort -u | grep -c '\[INFO\] db-proxy '
+```
+
+gives the right number for all nine count questions of the three seeds. That includes seed 44, where the model never ran the count command.
+
+### The lookups
+
+In seeds 42 and 43 each lookup took one command, for example
+
+```
+git -C /tmp/.ctx_history.git log -p -S 'req=45378216' | grep -m3 'req=45378216'
+```
+
+which returned the question, the line as it was cut, and the line as it entered. All six answers were right.
+
+Seed 44 went differently:
+
+1. **The context was fuller when the questions began** (see the cut command below): 5,991 tokens in 23 turns.
+2. **A search of the history returns more than the data.** Its first search, for `req=1967c534`, returned its own question and its own reasoning. It added `grep -v QUERY` and got the log line, twice. It found the lines for questions 0 and 1 this way, and both were right.
+3. **The context overflowed and the rollbacks took over.** Printing the answer to question 1 put the context at 9,387 of 9,216 tokens. The harness dropped 11 turns, that answer among them, and five more rollbacks followed. From there the model lost its place. When question 2 arrived it searched again for question 0's id. It never ran a command about question 3. It never ran the count command: for question 5 it listed the matching lines, concluded 6 (the answer is 5) and printed no answer, and for question 4 it wrote an answer of 1 into its own context by hand (the answer is 6). The grader found three answers, one of them right.
+
+### The cut command
+
+In two of the three seeds the model changed the git method's cut command. From some batch on, it replaced the line that also removes its own earlier turns,
+
+```
+head = t[:t.index(prev) + len(prev)] if (prev and prev in t[:i]) else t[:i]
+```
+
+with `head = t[:i]`. The batches were still cut, but its own commands and the harness's notes stayed, two more turns per batch. In seed 42 it kept the command as given. In seed 43 it changed it from the sixth batch on, and in seed 44 from the third. The context when the questions began shows it: 3,226 tokens in 3 turns, 5,458 in 17, and 5,991 in 23. Only seed 44 went over the limit.
+
+### Where the paper's method lost points
+
+- **Seed 42, question 4: an answer lost to the rollbacks.** The model's `grep` returned 8, the right answer. That output put the context over the limit and the harness rolled back. After three more rollbacks the model moved on to question 5 without printing the answer to question 4.
+- **Seed 43, questions 3 and 4: a batch lost, and a note saying it was saved.** When batch 7 arrived (step 8), the model ran only `echo READY_FOR_NEXT_OP`, and its reasoning said: "The batch has been offloaded to disk." It had not been. At step 9, the command that moved batch 8 to a file also cut everything after the previous batch's placeholder, and batch 7 with it. From then on no file and no part of the context held batch 7. It held 2 of the 24 `[INFO] db-proxy` lines and 4 of the 28 `[INFO] worker` lines, and the model's answers were 22 and 24. The third count was of a kind with no lines in batch 7, and it was right.
+- That is the error of section 6 again: the model believes data is saved when it is not. The record shows the step at which batch 7 left the context and what the model said about it. Under the git method the same slip would lose nothing, because the history keeps every batch whether the model saves it or not.
+
+### No method
+
+In all three runs the model kept the batches by retyping them into a file with a shell here-document, as in section 2, so each batch sat in its context twice. The harness rolled back 5, 3 and 6 times (seeds 42, 43, 44). In seed 44 no question arrived before the run ended. In seeds 42 and 43 the questions did arrive, and the model got 1 and 2 of the 3 lookups right. None of its counts was right.
 
 ### What it means
 
-- **Being told how was enough on the key-value task (section 11) and not here,** with the same model.
-- **What the paper's method has is a clean way back.** Its files hold only the data, so a `grep` returns one line. The git history holds everything the context ever held, including the model's own text, and each data line twice. A search costs more context, and context is what the model is short of. Section 5 met the same problem with the folder of removed text.
-- **The model changed the git cut command and left the paper's alone.** With one run each this may be chance. The two commands do differ: the paper's names the batch by its id, and the generic one finds "the oldest block" with a pattern.
-- **Two things to try:** a lookup command for the git form that prints only lines the task delivered, once each (as `lookup.py` does for the folder of removed text), and a count that is a single short command.
-- **Limits:** one run per arm, one seed.
+- **One seed overstated the gap.** On seed 44 alone the git method looked far behind, 1 of 6 against 6 of 6. Over three seeds its lookups were almost as good as the paper's method's, 7 of 9 against 9 of 9.
+- **The count gap is our mistake.** The count command in `generic_git.md` overcounts whenever the question uses the same words as the data, which every count question does. The corrected command gives the right numbers on the histories of all three runs. Whether the model gets them when it runs that command itself is the next run: fix the method text, then run the git method again on the three seeds.
+- **Each method has its own weak point.** The paper's method depends on the model saving every batch, and in seed 43 it skipped one and believed it had saved it. The git method keeps everything, but a search of everything also finds the model's own text, so it depends on a search that returns only the data.
+- **Limits:** three seeds, and one run per method on each.
 
-The step-by-step records are in [trajectories/](../trajectories/), folders `lt-none-44`, `lt-paper-44` and `lt-git-44`. Start with `steps.txt`.
+The step-by-step records are in [trajectories/](../trajectories/), in folders named `lt-<method>-<seed>`, for example `lt-git-42`. Start with `steps.txt`.

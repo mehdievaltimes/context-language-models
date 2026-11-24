@@ -7,13 +7,13 @@ The two runs of [docs/results.md](../docs/results.md#11-does-the-model-use-a-git
 | `git-44/` | Told only: a paragraph in the system prompt | 0.00 (0 of 6) |
 | `git-method-44/` | Told how: plus the method text `ctxvc/skills/kv_store_git.md` | 0.83 (5 of 6) |
 
-The three runs of [section 12](../docs/results.md#12-the-same-comparison-on-a-second-task-log-triage): the log-triage task (240 log lines, 6 questions), seed 44, 10,240-token budget.
+The nine runs of [section 12](../docs/results.md#12-the-same-comparison-on-a-second-task-log-triage): the log-triage task (240 log lines, 6 questions), seeds 42, 43 and 44, 10,240-token budget. Folders are named `lt-<arm>-<seed>`.
 
-| Folder | Arm | Score |
-|---|---|---|
-| `lt-none-44/` | No method text | 0.00 (0 of 6) |
-| `lt-paper-44/` | The paper's method text `log_triage.md` | 1.00 (6 of 6) |
-| `lt-git-44/` | `ctxvc/skills/generic_git.md` with `ctxvc_git=true` | 0.17 (1 of 6) |
+| Arm | Seed 42 | Seed 43 | Seed 44 |
+|---|---|---|---|
+| `lt-none-*`: no method text | 1 of 6 | 2 of 6 | 0 of 6 |
+| `lt-paper-*`: the paper's method text `log_triage.md` | 5 of 6 | 4 of 6 | 6 of 6 |
+| `lt-git-*`: `ctxvc/skills/generic_git.md` with `ctxvc_git=true` | 3 of 6 | 3 of 6 | 1 of 6 |
 
 **Start with `steps.txt` in a log-triage folder,** which is plain text with one line per step. **In a key-value folder start with `ledger.txt`**: it is plain text and shows, for each chunk of 20 values, when the model saw it, whether it saved it, and when it deleted it, then the notes the model left at each edit. `trajectory.ctx.json` has everything: what the model saw, thought and typed at every step.
 
