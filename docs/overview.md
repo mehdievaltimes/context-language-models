@@ -1,7 +1,5 @@
 # What this project is doing, in plain language
 
-中文版: [overview.zh.md](overview.zh.md)
-
 **In one sentence:** when a model is allowed to tidy its own context, it loses things. We keep a recording of every change to that context and ask two questions. Can the recording show exactly how something was lost? And will the model go back to the recording to get it back?
 
 ## The idea

@@ -1,6 +1,6 @@
 # Pilot results
 
-**New to the project?** Read [overview.md](overview.md) first (中文: [overview.zh.md](overview.zh.md)). It explains in plain language what is recorded, how, and how the sections below fit together.
+**New to the project?** Read [overview.md](overview.md) first. It explains in plain language what is recorded, how, and how the sections below fit together.
 
 The record behind the summary in [PAPER_PLAN.md](../PAPER_PLAN.md). The uncut version of this file is in git history at commit `bf63cec`.
 
