@@ -364,7 +364,7 @@ The step-by-step records of both runs are in [trajectories/](../trajectories/). 
 
 ## 12. The same comparison on a second task: log triage
 
-**In one sentence:** over three seeds the paper's method got 15 of 18 questions, the git method 7 of 18 and no method 3 of 18. The git method's lookups were almost as good as the paper's (7 of 9 against 9 of 9). All nine of its counts were wrong because of a mistake in the count command we gave it, not because of the model.
+**In one sentence:** over three seeds the paper's method got 15 of 18 questions, the git method 7 of 18 and no method 3 of 18. The git method's lookups were almost as good as the paper's (7 of 9 against 9 of 9). All nine of its counts were wrong because of a mistake in the count command we gave it, not because of the model. With that command corrected, the git method found the right answer to 16 of 18 questions, as did the paper's method, but it scored 10: in one run the model never printed its answers in the form the grader reads.
 
 ### The setup
 
@@ -433,7 +433,7 @@ git -C /tmp/.ctx_history.git log -p --format= | grep '^+[^+-]' | sort -u | grep 
 
 gives the right number for all nine count questions of the three seeds. That includes seed 44, where the model never ran the count command.
 
-`generic_git.md` now gives this command, with the rule for writing the pattern. The runs in this section used the earlier version. The git method is being run again with the corrected version, on the same three seeds (trials `lt-gitfix-<seed>`).
+`generic_git.md` now gives this command, with the rule for writing the pattern. The runs above used the earlier version. The runs with the corrected one are [further down](#the-git-method-again-with-the-corrected-count-command).
 
 ### The lookups
 
@@ -471,11 +471,35 @@ with `head = t[:i]`. The batches were still cut, but its own commands and the ha
 
 In all three runs the model kept the batches by retyping them into a file with a shell here-document, as in section 2, so each batch sat in its context twice. The harness rolled back 5, 3 and 6 times (seeds 42, 43, 44). In seed 44 no question arrived before the run ended. In seeds 42 and 43 the questions did arrive, and the model got 1 and 2 of the 3 lookups right. None of its counts was right.
 
+### The git method again, with the corrected count command
+
+The same three seeds and the same model, with `generic_git.md` giving the corrected count command (trials `lt-gitfix-<seed>`).
+
+| Seed | Before the correction | After | Right answers the model found |
+|---|---|---|---|
+| 42 | 3 of 6 | 4 of 6 | 4 of 6 |
+| 43 | 3 of 6 | 0 of 6 | 6 of 6 |
+| 44 | 1 of 6 | 6 of 6 | 6 of 6 |
+| **All three** | **7 of 18** | **10 of 18** | **16 of 18** |
+
+"Found" counts an answer the model had in front of it, whether or not it printed it in the required form. Counted the same way, the paper's method also found 16 of 18: in seed 42 its `grep` returned the right count for question 4, which it never printed.
+
+- **The cut command stayed as given in all three runs.** Each run had 3,334 tokens in 3 turns when the questions began, and none had a rollback. The lookups found the right line all nine times.
+- **Seed 44: 6 of 6.** Each lookup and each count took one command.
+- **Seed 43: every answer right, none counted.** The model ran the given commands as written and had all six answers, the counts 24, 28 and 5 among them. But it never printed an answer with a command. It wrote each one in its reply, as `<<<ANSWER qid=0>>`, with two `>` where the task asks for three. Each time the harness replied "No tool call in your last turn", and the model sent the marker for the next question. The grader reads only the exact form and found no answers.
+- **Seed 42: two counts missed.**
+  - For `[ERROR] db-proxy` (answer 8) the corrected command returned 9, and two variants of it returned 10 a step later. It also matched the model's own reasoning, which by then held sentences such as "Let me search for [ERROR] db-proxy lines in the history", with the two words side by side as the rule asks.
+  - For `[INFO] db-proxy` the model first put the pattern into `git log -S`, which takes it as plain text, backslashes included, and found nothing. Then it counted without the filters and got 46. Then it cut its context and went on without answering.
+
+A pattern that also requires the text that comes next in a log line, `'\[ERROR\] db-proxy req='`, gives the right number for every count question of all six git runs. That holds even over each run's whole history, with all of the model's own text in it.
+
 ### What it means
 
 - **One seed overstated the gap.** On seed 44 alone the git method looked far behind, 1 of 6 against 6 of 6. Over three seeds its lookups were almost as good as the paper's method's, 7 of 9 against 9 of 9.
-- **The count gap is our mistake.** The count command in `generic_git.md` overcounts whenever the question uses the same words as the data, which every count question does. The corrected command gives the right numbers on the histories of all three runs. Whether the model gets them when it runs that command itself is the next run: fix the method text, then run the git method again on the three seeds.
+- **The count gap was mostly our mistake.** The count command in `generic_git.md` overcounted whenever the question used the same words as the data, which every count question did. With it corrected, the model's counts were right 7 times of 9, and the git method found as many right answers as the paper's method, 16 of 18.
+- **A history of everything also holds the model's own words.** A search has to match the data and nothing the model writes about the data. On the histories of five of the six git runs the corrected rule does that, and a pattern anchored on `req=` does it on all six. But that anchor is a fact about this task's log lines, not a general rule.
+- **Found is not scored.** In seed 43 the model had every answer and scored 0, because it wrote them in its reply in a malformed tag instead of printing them. This has nothing to do with the history. It shows how much one run's score can depend on something else.
 - **Each method has its own weak point.** The paper's method depends on the model saving every batch, and in seed 43 it skipped one and believed it had saved it. The git method keeps everything, but a search of everything also finds the model's own text, so it depends on a search that returns only the data.
 - **Limits:** three seeds, and one run per method on each.
 
-The step-by-step records are in [trajectories/](../trajectories/), in folders named `lt-<method>-<seed>`, for example `lt-git-42`. Start with `steps.txt`.
+The step-by-step records are in [trajectories/](../trajectories/), in folders named `lt-<method>-<seed>`, for example `lt-git-42`, and `lt-gitfix-<seed>` for the runs with the corrected command. Start with `steps.txt`.

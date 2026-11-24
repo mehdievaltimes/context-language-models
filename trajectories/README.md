@@ -14,6 +14,7 @@ The nine runs of [section 12](../docs/results.md#12-the-same-comparison-on-a-sec
 | `lt-none-*`: no method text | 1 of 6 | 2 of 6 | 0 of 6 |
 | `lt-paper-*`: the paper's method text `log_triage.md` | 5 of 6 | 4 of 6 | 6 of 6 |
 | `lt-git-*`: `ctxvc/skills/generic_git.md` with `ctxvc_git=true` | 3 of 6 | 3 of 6 | 1 of 6 |
+| `lt-gitfix-*`: the same, with the corrected count command | 4 of 6 | 0 of 6 (all six found, none printed in the required form) | 6 of 6 |
 
 **Start with `steps.txt` in a log-triage folder,** which is plain text with one line per step. **In a key-value folder start with `ledger.txt`**: it is plain text and shows, for each chunk of 20 values, when the model saw it, whether it saved it, and when it deleted it, then the notes the model left at each edit. `trajectory.ctx.json` has everything: what the model saw, thought and typed at every step.
 
