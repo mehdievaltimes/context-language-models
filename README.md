@@ -94,7 +94,7 @@ Full detail, including local setup: [docs/reference.md](docs/reference.md).
 |---|---|
 | `ctxvc/` | `store` (history), `provenance` (blame), `bisect`, `disk`, `recall`, `replay`, `sft` (training export), `clm` (adapter), `harness` (small built-in testbed), `skills/` (method texts for the git arm) |
 | `scripts/` | Set up a fresh machine, serve a model (llama.cpp or vLLM), run a trial, rebuild the pilot tasks, build the task image with git, package the log-triage tasks, run a pilot trial, fork pairs, backfill the disk record |
-| `examples/` | A scripted demo; `kv_ledger.py` traces every value in a key-value run |
+| `examples/` | A scripted demo; `kv_ledger.py` traces every value in a key-value run; `funnel.py` follows each question of the runs in `trajectories/` from delivery to score |
 | `tests/` | The adapter tests need Harbor and litellm and are skipped without them |
 | `docs/` | `reference.md` (recall, disk, replay, guarantees, local setup), `results.md` (every pilot run), `overview.md` (what the project does, in plain language) |
 | `PAPER_PLAN.md`, `paper/`, `notes/` | Plan, draft, reading notes and prior work |
