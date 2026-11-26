@@ -24,6 +24,10 @@ The same record answers the reverse question at read time. When a command names 
 identifier and its output does not show it, `locate` says where the task line naming
 it is now: in a file the run wrote, or in the removed-context copy (or nowhere, if it
 is still in the context and the model can see it).
+
+And it answers the question the model's own notes answer, from the files instead of the
+notes: `manifest` says, for every line of task data delivered so far, which files hold it,
+whether the context does, and which lines are in neither, grouped by the block they came in.
 """
 
 from __future__ import annotations
@@ -36,6 +40,9 @@ from typing import Callable, Iterable
 TOKEN = re.compile(r"[A-Za-z0-9]*[0-9][A-Za-z0-9]*")  # kept only if 4+ characters
 WORD = re.compile(r"[A-Za-z0-9]+")
 EXAMPLE = 80  # characters of a missing line quoted back to the model
+BEGIN = re.compile(r"^<<<\S+ (\S+) BEGIN\b")
+END = re.compile(r"^<<<\S+ \S+ END>>>")
+MOST_GROUPS = 6  # blocks or ranges of blocks named in one part of the storage note
 
 CHECK_NOTE = {
     "guard": """
@@ -63,6 +70,13 @@ When a command of yours looks for something the task gave you and its output doe
 
 When a command of yours looks for something the task gave you and its output does not show it, the harness says where that line is now. If it is in a file you wrote, the harness names the file. If it is only in the removed-context folder, the harness shows you the line.""",
 }
+
+
+MANIFEST_NOTE = """
+
+## Storage check
+
+After a command that changes which lines of task data your files or your context hold, the harness adds a line to that command's output: how many lines of task data your files hold, and in which files, how many your context holds, and how many are in neither, by the block each line came in. It is read from the files and the context themselves, not from your notes."""
 
 
 def _ids(text: str) -> list[str]:
@@ -102,17 +116,50 @@ class Hint:
         return {"key": self.key, "where": self.where, "path": self.path, "line": self.lineno, "step": self.step}
 
 
+@dataclass
+class Manifest:
+    total: int = 0  # lines of task data delivered so far
+    files: dict[str, list[str]] = field(default_factory=dict)  # file -> the lines of task data it holds
+    in_files: int = 0  # lines that at least one file holds
+    context: list[str] = field(default_factory=list)  # lines the context holds
+    nowhere: list[str] = field(default_factory=list)  # lines that no file and not the context holds
+    block: dict[str, str] = field(default_factory=dict)  # line -> the block it came in, when it came in one
+    sizes: Counter = field(default_factory=Counter)  # block -> its lines of task data
+
+    def summary(self) -> dict:
+        return {"total": self.total, "in_files": self.in_files,
+                "files": {path: len(lines) for path, lines in sorted(self.files.items())},
+                "context": len(self.context), "nowhere": len(self.nowhere)}
+
+
+def _index(rows: list[tuple[str, frozenset[str]]]) -> dict[str, list[int]]:
+    at: dict[str, list[int]] = {}
+    for i, (_, words) in enumerate(rows):
+        for w in words:
+            at.setdefault(w, []).append(i)
+    return at
+
+
 class Custody:
     def __init__(self, max_files: int = 2000):
         self.counts: Counter[str] = Counter()
         self.lines: dict[str, None] = {}  # every line of task input, whitespace normalised, in order
+        self.block: dict[str, str] = {}  # line of task input -> the block it came in (`0003` for SET-BATCH 0003#...)
         self.max_files = max_files
         self._lines: dict[str, list[frozenset[str]]] = {}  # blob -> the tokens of each of its lines
 
     def add_input(self, text: str) -> None:
+        block = None
         for line in text.splitlines():
             self.counts.update(set(_ids(line)))
-            self.lines.setdefault(_norm(line))
+            norm = _norm(line)
+            self.lines.setdefault(norm)
+            if m := BEGIN.match(norm):
+                block = m.group(1).split("#")[0]
+            elif block and END.match(norm):
+                block = None
+            elif block:
+                self.block.setdefault(norm, block)
 
     def keys(self, line: str) -> frozenset[str]:
         """The tokens that tie this line to one line of task input. Empty: not task data."""
@@ -199,6 +246,40 @@ class Custody:
                 out.missing.append(line)
         return out
 
+    def manifest(self, context: str, files: dict[str, str], read: Callable[[str], str]) -> Manifest:
+        """Where each line of task data delivered so far is now. `context` is the editable context
+        as the model sees it; `files` maps the sandbox path of each file the run wrote to its blob.
+
+        When the task delivers its data in blocks, only lines inside a block count: an instruction
+        can hold an identifier of its own (an example command, say) without being data."""
+        data = [(line, k, _words(line) - k) for line in self.lines
+                if (k := self.keys(line)) and (not self.block or line in self.block)]
+        out = Manifest(total=len(data))
+        for line, _, _ in data:
+            if line in self.block:
+                out.block[line] = self.block[line]
+                out.sizes[self.block[line]] += 1
+        if not data:
+            return out
+        ctx = [("context", _words(line)) for line in context.splitlines()]
+        rows = [(path, words) for path, sha in sorted(files.items())[: self.max_files] for words in self._file(sha, read)]
+        ctx_at, at = _index(ctx), _index(rows)
+
+        def holders(rows: list[tuple[str, frozenset[str]]], at: dict[str, list[int]], keys: frozenset[str],
+                    rest: frozenset[str]) -> set[str]:
+            return {rows[i][0] for i in at.get(min(keys), ()) if self._holds(rows[i][1], keys, rest)}
+
+        for line, k, rest in data:
+            paths = holders(rows, at, k, rest)
+            for path in sorted(paths):
+                out.files.setdefault(path, []).append(line)
+            out.in_files += bool(paths)
+            if holders(ctx, ctx_at, k, rest):
+                out.context.append(line)
+            elif not paths:
+                out.nowhere.append(line)
+        return out
+
 
 def _example(line: str) -> str:
     line = " ".join(line.split()).replace("`", "'")
@@ -229,6 +310,53 @@ def receipt_note(c: Check) -> str:
     if c.missing:
         parts.append(f"{len(c.missing)} are in no file, for example `{_example(c.missing[0])}`")
     return f"\n[memory check: this edit removed {c.lost} lines the task gave you; " + "; ".join(parts) + ".]"
+
+
+def _blocks(lines: list[str], m: Manifest) -> str:
+    """`blocks 0000-0003, 0005 (19 of 20 lines)`: the blocks these lines came in, consecutive whole
+    blocks as a range, a block only partly among them with how much of it is."""
+    have = Counter(m.block.get(line) for line in lines)
+    named = sorted(b for b in have if b is not None)
+    items: list[str] = []
+    run: list[str] = []
+
+    def flush() -> None:
+        if run:
+            items.append(run[0] if len(run) == 1 else f"{run[0]}-{run[-1]}")
+            run.clear()
+
+    for b in named:
+        if have[b] != m.sizes[b]:
+            flush()
+            items.append(f"{b} ({have[b]} of {m.sizes[b]} lines)")
+        elif run and b.isdigit() and run[-1].isdigit() and len(b) == len(run[-1]) and int(b) == int(run[-1]) + 1:
+            run.append(b)
+        else:
+            flush()
+            run.append(b)
+    flush()
+    parts = []
+    if named:
+        shown = ", ".join(items[:MOST_GROUPS]) + (f", and {len(items) - MOST_GROUPS} more" if len(items) > MOST_GROUPS else "")
+        parts.append(("blocks " if len(named) > 1 else "block ") + shown)
+    if have.get(None):
+        parts.append(f"{have[None]} lines outside any block")
+    return ", ".join(parts)
+
+
+def manifest_note(m: Manifest) -> str:
+    """The harness's storage line after a command. Empty if no task data has arrived yet."""
+    if not m.total:
+        return ""
+    files = sorted(m.files.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    where = "; ".join(f"{path}: {_blocks(lines, m)}" for path, lines in files[:3])
+    if len(files) > 3:
+        where += f"; and {len(files) - 3} more files"
+    parts = [f"of the {m.total} lines of task data so far, your files hold {m.in_files}" + (f" ({where})" if files else "")]
+    parts.append(f"your context holds {len(m.context)}" + (f" ({_blocks(m.context, m)})" if m.context else ""))
+    if m.nowhere:
+        parts.append(f"{len(m.nowhere)} are in no file and not in your context ({_blocks(m.nowhere, m)})")
+    return "\n[storage check: " + "; ".join(parts) + ".]"
 
 
 def hint_note(h: Hint, mode: str) -> str:

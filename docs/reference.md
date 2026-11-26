@@ -87,6 +87,23 @@ When an edit removes data the task stream delivered, each removed line is looked
 
 Replayed over the applied edits of the four recorded key-value runs (no model), the check finds exactly the losses in the hand-built custody tables: whole batches, 100 lines in seed 44, 120 in seed 42, 20 in seed 43 and 100 in the disk-recorded seed-44 run. The guard would have refused 14 of the 23 applied edits and let through the 9 that removed only saved data. It does not gate rollbacks: in the one live run the model ignored the refusals, and rollbacks dropped the unsaved batches instead ([results.md](results.md#9-memory-guard-a-check-on-every-edit-replayed-and-run-once)).
 
+## Storage check (`ctxvc_manifest=true`, needs `ctxvc_disk`)
+
+The model keeps its own account of what it has saved, in its notes, and that account is often wrong (results, sections 6, 8 and 11, and section 12's seed 43). The memory check speaks only when an edit removes data. The storage check gives the account itself, from the disk record and the context, whenever it changes ([custody.py](../ctxvc/custody.py), `Custody.manifest`).
+
+- **What it counts:** the task data of the memory check, and when the task delivers it in blocks (`<<<NAME id BEGIN ...>>>` to `<<<NAME id END>>>`), only the lines inside a block, so an example in the instructions is not counted. A line is in a file, or in the context, if some line there holds it, by the same rule.
+- **When:** after a command that changes those counts (a write, a deletion, an applied edit), a line is added to that command's output. Nothing is added when nothing changed.
+- **What it says:** how many lines of task data have arrived, how many the files hold and which files, how many the context holds, and how many are in neither, by block. For the command in section 12's seed 43 that saved batch 8 and cut batch 7 with it, rebuilt from the record (the files inferred from the commands):
+
+  ```
+  [storage check: of the 180 lines of task data so far, your files hold 160 (/tmp/ctx_offload/log-0000.log: block 0000; /tmp/ctx_offload/log-0001.log: block 0001; /tmp/ctx_offload/log-0002.log: block 0002; and 5 more files); your context holds 0; 20 are in no file and not in your context (block 0007).]
+  ```
+
+  The model's reasoning at that point said the batch had been offloaded to disk.
+- **Record:** the command's `model/exec` or `model/edit` commit carries `cause.manifest`, the counts and whether the line was shown.
+- **Cost:** about 80 tokens each time it is shown. A short paragraph in the system prompt describes it.
+- Not yet run with a real model. The run that tests it: the key-value task with the settings of results section 3 plus `ctxvc_disk=true ctxvc_manifest=true`, against the same settings without it, comparing how much data the model cuts without saving (`python3 examples/funnel.py`).
+
 ## Lookup hint (`ctxvc_hint=pointer` or `quote`, needs `ctxvc_recall`)
 
 The same record, used at read time. After a command that names a task identifier (a key, say) whose output does not show it, the harness says where the task line naming it is now, if the context no longer holds it.

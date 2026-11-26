@@ -70,6 +70,12 @@ line naming it is no longer in the context, the harness says where that line is:
 file the run wrote (needs DISK), or in the removed-context copy, with the `sed` command
 that prints it (`pointer`) or the line itself (`quote`).
 
+MANIFEST (`ctxvc_manifest=true`, needs DISK, ContextBench tasks). After a command that changes
+which lines of task data the files or the context hold, its output gets one line read from the
+disk record and the context: how many lines of task data the files hold and which files, how
+many the context holds, and which are in neither, by block. The model's own notes say the same
+thing, and are often wrong; this line cannot be edited into agreement with them.
+
 GIT (`ctxvc_git=true`). Every version of the editable context is also a commit of a second
 git repository, derived from the record and copied into the sandbox (see History), and the
 system prompt says how to search it with ordinary git (`log -S`, `show`). It needs git in
@@ -98,7 +104,8 @@ from difflib import SequenceMatcher
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 
-from .custody import CHECK_NOTE, HINT_NOTE, Custody, Hint, blocked_note, hint_note, receipt_note
+from .custody import (CHECK_NOTE, HINT_NOTE, MANIFEST_NOTE, Custody, Hint, blocked_note, hint_note, manifest_note,
+                      receipt_note)
 from .disk import DiskWatch, states as disk_states
 from .store import Event, Store
 
@@ -344,6 +351,9 @@ class Recorder:
             hints =getattr(obs, "ctxvc_hint", None)
             if hints:
                 base["hint"] = hints
+            stored = getattr(obs, "ctxvc_manifest", None)
+            if stored:
+                base["manifest"] = stored
             edited = rendered is not None and read_back is not None and read_back.strip() != rendered.strip()
             if not edited:
                 self._commit(messages, protect, step=step, actor="model", kind="exec", thought=self.thought,
@@ -712,16 +722,18 @@ def _lookups(custody: Custody, command: str, obs: Any, seen: dict, rec: Recorder
 
 def instrument(ctx_env: Any, budget: Any, rec: Recorder, step: Callable[[], int],
                removed: Removed | None = None, custody: Custody | None = None, guard: bool = False,
-               hint: str | None = None, history: History | None = None) -> None:
+               hint: str | None = None, history: History | None = None, manifest: bool = False) -> None:
     """Wrap a ContextEnv and a BudgetController in place so every context event reaches `rec`.
 
     `step` returns the index of the current model call (ClmAgent.n_lm_calls). With `custody`
     (needs `rec.disk`), every edit is checked for task data it removes; with `guard`, an edit
     that would remove task data found in no file is handed back to the harness as no change. With
     `hint` (pointer | quote), a command whose output does not show a task identifier it named is
-    told where the task line naming it is now.
+    told where the task line naming it is now. With `manifest`, a command after which the files or
+    the context hold different task data than before gets a line saying where all of it is now.
     """
     seen: dict[str, Any] = {}
+    shown: dict[str, Any] = {"manifest": None}  # the storage line last added to an output
     write, read, do_step, evaluate = ctx_env.write_mirror, ctx_env.read_mirror, ctx_env.step, budget.evaluate
 
     async def write_mirror(environment: Any, messages: Messages) -> str:
@@ -800,6 +812,22 @@ def instrument(ctx_env: Any, budget: Any, rec: Recorder, step: Callable[[], int]
             if found:
                 obs.notes = (obs.notes or "") + "".join(hint_note(h, hint) for h in found)
                 obs.ctxvc_hint = [h.summary() for h in found]
+        if manifest and custody is not None and rec.disk is not None and rec.disk.ready:
+            try:
+                # The context the model sees next: its edit if the harness applied it, else what it was.
+                context = seen.get("read_back") if getattr(obs, "ctx_changed", False) else seen.get("rendered")
+                files = {path: sha for path, (_, sha) in rec.disk.files.items()}
+                m = custody.manifest(context or "", files, rec.store.text)
+                show = bool(m.total) and m.summary() != shown["manifest"]
+                if show:
+                    obs.notes = (obs.notes or "") + manifest_note(m)
+                    shown["manifest"] = m.summary()
+                obs.ctxvc_manifest = {**m.summary(), "shown": show}
+            except Exception:
+                if rec.strict:
+                    raise
+                rec.gaps += 1
+                log.exception("ctxvc: the storage check failed")
         rec.after_step(command, before, seen.get("rendered"), seen.get("read_back"), obs, messages,
                        ctx_env.protect, step())
         return obs
@@ -939,7 +967,10 @@ def versioned(base: type) -> type:
                           the run has written (needs ctxvc_disk; ContextBench tasks).
       ctxvc_hint          pointer | quote: after a command whose output does not show a task
                           identifier it named, say where that task line is (needs ctxvc_recall).
-      ctxvc_lookup        true: put `lookup.py` (find, show, log) beside the removed-context copy and
+      ctxvc_manifest      true: after a command that changes which task data the files or the context
+                          hold, add a line saying where all of it is now, read from the disk record
+                          (needs ctxvc_disk; ContextBench tasks).
+      ctxvc_lookup       true: put `lookup.py` (find, show, log) beside the removed-context copy and
                           describe it in the system prompt in place of the grep recipe. With ctxvc_git, put
                           a `lookup.py` (find, count) in the history repository too, described in place of
                           the git recipes. Needs ctxvc_recall or ctxvc_git.
@@ -955,7 +986,8 @@ def versioned(base: type) -> type:
                      ctxvc_recall: Any = False, ctxvc_fork: str | None = None, ctxvc_fork_branch: str = "main",
                      ctxvc_name: str = "replay", ctxvc_intervention: str | None = None, ctxvc_disk: Any = False,
                      ctxvc_backfill: Any = False, ctxvc_check: str | None = None, ctxvc_hint: str | None = None,
-                     ctxvc_lookup: Any = False, ctxvc_git: Any = False, **kwargs: Any) -> None:
+                     ctxvc_lookup: Any = False, ctxvc_git: Any = False, ctxvc_manifest: Any = False,
+                     **kwargs: Any) -> None:
             super().__init__(logs_dir, *args, **kwargs)
             import clm_harness.clm_agent.harness as upstream
             from clm_harness.context_utils.context_string import render_editable
@@ -991,8 +1023,13 @@ def versioned(base: type) -> type:
             hint = "" if hint in ("", "false", "0", "no", "off", "none") else hint
             if hint and (hint not in HINT_NOTE or not recall or backfill):
                 raise ForkError(f"ctxvc_hint={ctxvc_hint!r}: use pointer or quote, with ctxvc_recall on and no backfill")
-            custody = Custody() if check or hint else None
-            memory = (CHECK_NOTE[check] if check else "") + (HINT_NOTE[hint] if hint else "")
+            manifest = _flag(ctxvc_manifest)
+            if manifest and (not roots or backfill):
+                raise ForkError("ctxvc_manifest needs ctxvc_disk (the files are read from the disk record) and no backfill")
+            custody = Custody() if check or hint or manifest else None
+            memory = ((CHECK_NOTE[check] if check else "") + (HINT_NOTE[hint] if hint else "")
+                      + (MANIFEST_NOTE if manifest else ""))
+            memory_notes = (*CHECK_NOTE.values(), *HINT_NOTE.values(), MANIFEST_NOTE)
             self._ctxvc_offset = 0
             self._ctxvc_ops = 0  # task-stream operations already delivered at the fork
             self._ctxvc_plan: list[tuple[int, str, str, str | None, int]] = []
@@ -1021,7 +1058,7 @@ def versioned(base: type) -> type:
                 system = original
                 for paragraph in history_notes:
                     system = system.replace(paragraph, "")
-                for paragraph in (*CHECK_NOTE.values(), *HINT_NOTE.values()):
+                for paragraph in memory_notes:
                     system = system.replace(paragraph, "")
                 had = mark in system
                 with_recall = system.split(mark)[0] + (note if recall else "")
@@ -1032,8 +1069,8 @@ def versioned(base: type) -> type:
                     cause = dict(cause or {})
                     if with_recall != system:
                         cause["recall"] = ("updated" if had else "enabled") if recall else "disabled"
-                    if "".join(q for q in (*CHECK_NOTE.values(), *HINT_NOTE.values()) if q in original) != memory:
-                        cause["memory"] = {"check": check or None, "hint": hint or None}
+                    if "".join(q for q in memory_notes if q in original) != memory:
+                        cause["memory"] = {"check": check or None, "hint": hint or None, "manifest": manifest}
                     if had_history != git:
                         cause["history"] = "enabled" if git else "disabled"
                     elif git and had_history_lookup != lookup:
@@ -1109,7 +1146,7 @@ def versioned(base: type) -> type:
             removed = Removed(store, branch, root / f"removed-{tag}", sandbox_dir, lookup=lookup) if recall else None
             history = History(store, branch, root / f"history-{tag}", history_dir, lookup=lookup) if git else None
             instrument(self._ctx, self._budget, self._rec, lambda: self._ctxvc_offset + self.n_lm_calls, removed,
-                       custody=custody, guard=check == "guard", hint=hint or None, history=history)
+                       custody=custody, guard=check == "guard", hint=hint or None, history=history, manifest=manifest)
 
             opening = self._resume.replay
 

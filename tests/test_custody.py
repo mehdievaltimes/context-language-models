@@ -2,7 +2,7 @@
 
 import unittest
 
-from ctxvc.custody import Custody, blocked_note, hint_note, receipt_note
+from ctxvc.custody import Custody, blocked_note, hint_note, manifest_note, receipt_note
 
 BATCH = """<<<SET-BATCH 0000#672e4e8b BEGIN -- offload this whole block this turn>>>
 SET K00000 = onyx kindle mistral #049e50aa
@@ -121,3 +121,65 @@ class LookupTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+BATCH_1 = """<<<SET-BATCH 0001#aa11bb22 BEGIN -- offload this whole block this turn>>>
+SET K00003 = quartz zebra cedar #22cc33dd
+SET K00004 = harbor falcon marble #33dd44ee
+SET K00005 = orbit nimbus russet #44ee55ff
+<<<SET-BATCH 0001#aa11bb22 END>>>"""
+ALL_SAVED = ("K00000=onyx kindle mistral #049e50aa\nK00001=ember fathom meadow #06024fe6\n"
+             "K00002=lattice russet garnet #11aa22bb\n")
+
+
+class ManifestTest(unittest.TestCase):
+    """The storage line: where every line of task data is now, read from the files, not the notes."""
+
+    def setUp(self):
+        self.c = Custody()
+        self.c.add_input(BATCH)
+        self.c.add_input(BATCH_1)
+
+    def test_where_each_line_of_task_data_is(self):
+        files, read = blobs(**{"/tmp/kv.txt": ALL_SAVED})
+        m = self.c.manifest(f"[[CTX_TURN 1 role=user]]\n{BATCH_1}\n", files, read)
+        self.assertEqual(m.summary(), {"total": 6, "in_files": 3, "files": {"/tmp/kv.txt": 3}, "context": 3, "nowhere": 0})
+        self.assertEqual(manifest_note(m), "\n[storage check: of the 6 lines of task data so far, your files hold 3 "
+                         "(/tmp/kv.txt: block 0000); your context holds 3 (block 0001).]")
+
+    def test_lines_in_neither_are_named_by_block(self):
+        files, read = blobs(**{"/tmp/kv.txt": "K00000=onyx kindle mistral #049e50aa\nK00001 ember fathom meadow #06024fe6\n"})
+        m = self.c.manifest(CUT, files, read)
+        self.assertEqual((m.in_files, len(m.context), len(m.nowhere)), (2, 0, 4))
+        self.assertEqual(manifest_note(m), "\n[storage check: of the 6 lines of task data so far, your files hold 2 "
+                         "(/tmp/kv.txt: block 0000 (2 of 3 lines)); your context holds 0; 4 are in no file and not in "
+                         "your context (blocks 0000 (1 of 3 lines), 0001).]")
+
+    def test_the_model_s_own_note_does_not_hold_the_lines(self):
+        note = CUT + "[[CTX_TURN 2 role=assistant]]\nStored batches 0000-0001 (K00000-K00005) in /tmp/kv.txt\n"
+        m = self.c.manifest(note, *blobs())
+        self.assertEqual((m.in_files, len(m.context), len(m.nowhere)), (0, 0, 6))
+
+    def test_every_file_that_holds_a_line_is_named(self):
+        files, read = blobs(**{"/tmp/a.txt": ALL_SAVED, "/tmp/b.txt": ALL_SAVED})
+        m = self.c.manifest(CUT, files, read)
+        self.assertEqual(m.summary()["files"], {"/tmp/a.txt": 3, "/tmp/b.txt": 3})
+        self.assertEqual(m.in_files, 3)  # each line once, however many files hold it
+        self.assertIn("(/tmp/a.txt: block 0000; /tmp/b.txt: block 0000)", manifest_note(m))
+
+    def test_consecutive_whole_blocks_are_one_range(self):
+        c = Custody()
+        for n in range(4):
+            c.add_input(f"<<<SET-BATCH 000{n}#ab{n}0 BEGIN>>>\nSET K1000{n} = alpha bravo #c0ffee{n}0\n<<<SET-BATCH 000{n}#ab{n}0 END>>>")
+        self.assertIn("4 are in no file and not in your context (blocks 0000-0003)", manifest_note(c.manifest("", *blobs())))
+
+    def test_a_question_is_not_task_data(self):
+        self.c.add_input("GET K00001")
+        self.assertEqual(self.c.manifest("", *blobs()).total, 6)
+
+    def test_nothing_to_say_before_any_task_data(self):
+        self.assertEqual(manifest_note(Custody().manifest("", *blobs())), "")
+
+    def test_with_blocks_only_lines_inside_a_block_are_data(self):
+        self.c.add_input("Cut it like this: a = '<<<SET-BATCH 0001#abc123 BEGIN'")  # an example, with an id of its own
+        self.assertEqual(self.c.manifest("", *blobs()).total, 6)
