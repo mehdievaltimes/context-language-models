@@ -76,7 +76,7 @@ The tool is not the claim of the paper. A commit log for a context exists in pie
 
 ## The results so far, as one story
 
-The section numbers are those of [results.md](results.md). Sections 1 to 11 use the key-value task and section 12 the log-triage task, both described below.
+The section numbers are those of [results.md](results.md). Sections 1 to 11 use the key-value task, section 12 the log-triage task and section 13 both; the two tasks are described below.
 
 | Section | What was tried | What happened |
 |---|---|---|
