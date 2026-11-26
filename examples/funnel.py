@@ -222,8 +222,9 @@ def normalize(s: str) -> str:
     return re.sub(r"\s+", " ", s.strip())
 
 
-def snapshot_texts(run: Path) -> list[str] | None:
-    """The grader's own input, when the run folder has it: every message of every context snapshot."""
+def snapshot_texts(run: Path) -> tuple[list[str], list[str]] | None:
+    """The grader's own input, when the run folder has it: (the text of each context snapshot, every message
+    of every snapshot). The grader looks for answers one snapshot at a time."""
     d = run / "context_snapshots"
     if not d.is_dir():
         return None
@@ -232,11 +233,14 @@ def snapshot_texts(run: Path) -> list[str] | None:
         m = re.search(r"turn-(\d+)", p.name)
         return int(m.group(1)) if m else -1
 
-    out: list[str] = []
+    frames: list[str] = []
+    messages: list[str] = []
     for p in sorted(d.glob("turn-*.json"), key=turn):
         frame = json.loads(p.read_text(encoding="utf-8"))
-        out += [text_of(m.get("content")) for m in frame.get("messages") or [] if isinstance(m, dict)]
-    return out
+        texts = [text_of(m.get("content")) for m in frame.get("messages") or [] if isinstance(m, dict)]
+        frames.append("\n".join(texts))
+        messages += texts
+    return frames, messages
 
 
 def count_shown(text: str, answer: str) -> bool:
@@ -321,8 +325,11 @@ def analyse(run: Path, blocks: dict[str, str], all_questions: dict[str, str]) ->
     has_git = ".ctx_history.git" in system
     has_recall = ".ctx_removed" in system
     snapshots = snapshot_texts(run)
-    read = snapshots if snapshots is not None else read_texts(seen)
-    read_blob, read_set = "\n".join(read), set(read)
+    if snapshots is not None:
+        frames, read = snapshots
+    else:  # rebuilt from trajectory.ctx.json: each message on its own, so no answer spans two of them
+        frames = read = read_texts(seen)
+    read_set = set(read)
     seen_blocks = {m.group(2) for ev in seen for t in seen_user_texts(ev) for m in BLOCK.finditer(t)}
 
     block_at, q_at = {}, {}
@@ -405,7 +412,7 @@ def analyse(run: Path, blocks: dict[str, str], all_questions: dict[str, str]) ->
         def answers_in(text: str) -> list[str]:
             return [m.group(2) for m in answer_rx.finditer(text) if normalize(m.group(1)) == qid]
 
-        graded = answers_in(read_blob)
+        graded = [a for frame in frames for a in answers_in(frame)]
         row["scored"] = any(correct(a) for a in graded)
         row["printed"] = " | ".join(normalize(a)[:60] for a in graded)
         after = [ev for ev in trace[qa:] if ev["ev"] in ("output", "reply")]
