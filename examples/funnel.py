@@ -63,7 +63,12 @@ ARMS = {  # folder prefix -> (task, arm); a longer prefix before its shorter one
     "lt-none": ("log triage", "no method"),
     "lt-paper": ("log triage", "paper method"),
     "lt-gitfix": ("log triage", "git, corrected count"),
+    "lt-gitlookup": ("log triage", "git, lookup command"),
+    "lt-gitedit": ("log triage", "git, editing command"),
     "lt-git": ("log triage", "git"),
+    "kv-manifest": ("key-value", "reminders and rollbacks, storage line"),
+    "kv-plain": ("key-value", "reminders and rollbacks"),
+    "kv-obs2000": ("key-value", "reminders and rollbacks, output limit 2,000"),
 }
 COLUMNS = ["delivered", "arrived", "kept", "looked", "found", "read", "scored"]
 LONG_OUTPUT = 2000  # characters: where a command output counts as long in the rollback summary
