@@ -136,7 +136,10 @@ class DiskWatch:
     async def baseline(self, environment: Any) -> None:
         """Mark the starting point. Files that change after this call are the run's own."""
         d = shlex.quote(self.scratch)
-        out = await self._exec(environment, f'mkdir -p {d} && touch {d}/mark && echo "CTXVC NOW $(date +%s)"')
+        # Linux stamps files with a coarse clock (a few milliseconds a tick), and `find -cnewer` wants a strictly
+        # later stamp: a file written in the same tick as the marker would be missed. The pause puts any write
+        # made after this call returns in a later tick.
+        out = await self._exec(environment, f'mkdir -p {d} && touch {d}/mark && sleep 0.02 && echo "CTXVC NOW $(date +%s)"')
         self.since = int(out["NOW"])
 
     def _find(self, size: str) -> str:
