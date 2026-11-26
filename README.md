@@ -62,7 +62,7 @@ harbor trial start -p <task_dir> -e docker -a ctxvc.clm:VersionedClmAgent -m ope
 | `--agent-kwarg` | Effect |
 |---|---|
 | `ctxvc_recall=true` | Removed context is copied into the sandbox, where the model can search it |
-| `ctxvc_lookup=true` | With `ctxvc_recall`: a command in the sandbox, `lookup.py find / show / log`, replaces the grep recipe in the prompt. Its output is capped and each match is marked `given` or `wrote` |
+| `ctxvc_lookup=true` | With `ctxvc_recall`: a command in the sandbox, `lookup.py find / show / log`, replaces the grep recipe in the prompt. Its output is capped and each match is marked `given` or `wrote`. With `ctxvc_git`: a `lookup.py find / count` in the history repository replaces the git recipes, and `count` counts only lines of task data, each once |
 | `ctxvc_disk=true` | Each commit also records the files the commands changed |
 | `ctxvc_hint=pointer` or `quote` | With `ctxvc_recall`: after a search that misses a task key, say where its line is now (a file the run wrote, or the removed copy) |
 | `ctxvc_git=true` | Every version of the context is a commit of a git repository in the sandbox, which the model searches with ordinary git (`log -S`, `show`). Needs git in the task image (`scripts/make_git_image.sh`) |

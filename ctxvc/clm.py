@@ -74,6 +74,10 @@ GIT (`ctxvc_git=true`). Every version of the editable context is also a commit o
 git repository, derived from the record and copied into the sandbox (see History), and the
 system prompt says how to search it with ordinary git (`log -S`, `show`). It needs git in
 the task image (scripts/make_git_image.sh). A command that reads it is flagged `cause.history`.
+With `ctxvc_lookup=true` a small command, `lookup.py` (history_lookup.py in this package), sits in
+the repository and the system prompt describes it in place of the git recipes: `find` searches the
+lines the task gave, and `count` counts lines of task data, each once, so the questions, the
+model's own searches and its notes are never counted.
 """
 
 from __future__ import annotations
@@ -139,6 +143,20 @@ Every version of your context is kept outside it, as commits in a git repository
 Never print a whole version of `context.txt`. To keep something you find, copy just that line where you need it.
 
 To go back to an earlier version, write it over your context file instead of printing it (`git -C {dir} show COMMIT:context.txt > <your context file>`). Your context then reads as it did at that commit, and whatever arrived after it is gone from your context but stays in this history."""
+
+HISTORY_LOOKUP_NOTE = """
+
+## Context history
+
+Every version of your context is kept outside it, as commits in a git repository at `{dir}`: one commit per change, from new task input, the output of a command, your own edit or a rollback at the context limit. Search it with `python3 {dir}/lookup.py`:
+
+- `find PATTERN` prints the lines the task gave you that match (a regular expression; `-i` ignores case, `-n N` shows N matches, `--all` also searches command outputs and your own turns). Each match says where the line came from (`data` for a line inside a block of task data, `task` for other task input such as a question), the step it arrived at, and whether it is still in your context.
+- `count PATTERN` prints how many lines of task data match, each line counted once. Questions, the output of your searches and your own notes are never counted.
+
+Reading the history costs nothing until you print something, and whatever you print counts against your context, so search for one thing at a time. To keep something you find, copy just that line where you need it.
+
+To go back to an earlier version, write it over your context file instead of printing it: `git -C {dir} log --oneline -10` lists the latest changes, and `git -C {dir} show COMMIT:context.txt > <your context file>` restores one. Your context then reads as it did at that commit, and whatever arrived after it is gone from your context but stays in this history."""
+HISTORY_LOOKUP_SCRIPT = Path(__file__).with_name("history_lookup.py")
 
 
 def _content(msg: dict) -> str:
@@ -321,6 +339,8 @@ class Recorder:
                     base["lookup"] = True
             if self.history_dir and self.history_dir in command:
                 base["history"] = True
+                if f"{self.history_dir}/lookup.py" in command:
+                    base["lookup"] = True
             hints =getattr(obs, "ctxvc_hint", None)
             if hints:
                 base["hint"] = hints
@@ -527,10 +547,11 @@ class History:
     `git -C <dir> log -p -S 'K00134' | grep -m3 'K00134'`.
 
     Rebuilt from the host record each turn, so it also covers the turns before a fork. The copy in
-    the sandbox grows by one pack per turn; the model can damage it but not the record.
+    the sandbox grows by one pack per turn; the model can damage it but not the record. With
+    `lookup`, the repository also holds the model's command for searching it, `lookup.py`.
     """
 
-    def __init__(self, store: Store, branch: str, host_dir: str | Path, sandbox_dir: str):
+    def __init__(self, store: Store, branch: str, host_dir: str | Path, sandbox_dir: str, lookup: bool = False):
         self.store, self.branch, self.sandbox_dir = store, branch, sandbox_dir
         self.host = Path(host_dir)
         if self.host.exists():  # derived data: a stale copy would put old commits under new ones
@@ -538,6 +559,8 @@ class History:
         self.host.mkdir(parents=True)
         self._git("init", "-q", "--bare", "--template=", "--initial-branch=main")
         self._git("config", "gc.auto", "0")
+        if lookup:  # uploaded with the repository's own files at the first sync
+            shutil.copyfile(HISTORY_LOOKUP_SCRIPT, self.host / "lookup.py")
         self.done = 0  # events of the branch already looked at
         self.commits = 0
         self.last: str | None = None  # context.txt of the newest commit
@@ -917,7 +940,9 @@ def versioned(base: type) -> type:
       ctxvc_hint          pointer | quote: after a command whose output does not show a task
                           identifier it named, say where that task line is (needs ctxvc_recall).
       ctxvc_lookup        true: put `lookup.py` (find, show, log) beside the removed-context copy and
-                          describe it in the system prompt in place of the grep recipe (needs ctxvc_recall).
+                          describe it in the system prompt in place of the grep recipe. With ctxvc_git, put
+                          a `lookup.py` (find, count) in the history repository too, described in place of
+                          the git recipes. Needs ctxvc_recall or ctxvc_git.
       ctxvc_git           true: keep every version of the context as commits of a git repository in the
                           sandbox, and describe in the system prompt how to search it with git
                           (needs git in the task image: scripts/make_git_image.sh).
@@ -948,14 +973,16 @@ def versioned(base: type) -> type:
                      else [] if watch.lower() in ("", "false", "0", "no", "off", "none")
                      else [d for d in watch.split(":") if d])
             lookup = _flag(ctxvc_lookup)
-            if lookup and (not recall or backfill):
-                raise ForkError("ctxvc_lookup needs ctxvc_recall (the command reads the removed-context copy) and no backfill")
-            note = (LOOKUP_NOTE if lookup else RECALL_NOTE).format(dir=sandbox_dir)
             git = _flag(ctxvc_git)
+            if lookup and (not (recall or git) or backfill):
+                raise ForkError("ctxvc_lookup needs ctxvc_recall or ctxvc_git (the command reads the removed-context "
+                                "copy or the history repository) and no backfill")
+            note = (LOOKUP_NOTE if lookup else RECALL_NOTE).format(dir=sandbox_dir)
             if git and backfill:
                 raise ForkError("ctxvc_git takes no backfill: a backfill repeats the run as it was")
             history_dir = str(ctx_parent / ".ctx_history.git")
-            history_note = HISTORY_NOTE.format(dir=history_dir)
+            history_notes = (HISTORY_NOTE.format(dir=history_dir), HISTORY_LOOKUP_NOTE.format(dir=history_dir))
+            history_note = history_notes[1] if lookup else history_notes[0]
             check =str(ctxvc_check or "").strip().lower()
             check = "" if check in ("", "false", "0", "no", "off", "none") else check
             if check and (check not in CHECK_NOTE or not roots or backfill):
@@ -989,8 +1016,11 @@ def versioned(base: type) -> type:
                 # Bring the recall and memory-check paragraphs of the pinned prompt in line with this
                 # run: add them, replace an older wording, or take them out when off for this fork.
                 original, mark = _content(start[0]), "\n\n## Removed context"
-                had_history = history_note in original
-                system = original.replace(history_note, "")
+                had_history = any(n in original for n in history_notes)
+                had_history_lookup = history_notes[1] in original
+                system = original
+                for paragraph in history_notes:
+                    system = system.replace(paragraph, "")
                 for paragraph in (*CHECK_NOTE.values(), *HINT_NOTE.values()):
                     system = system.replace(paragraph, "")
                 had = mark in system
@@ -1006,6 +1036,8 @@ def versioned(base: type) -> type:
                         cause["memory"] = {"check": check or None, "hint": hint or None}
                     if had_history != git:
                         cause["history"] = "enabled" if git else "disabled"
+                    elif git and had_history_lookup != lookup:
+                        cause["history"] = "lookup enabled" if lookup else "lookup disabled"
                 history = store.log(ctxvc_fork_branch)
                 history = history[: next(i for i, e in enumerate(history) if e.sha == at.sha) + 1]
                 if custody is not None:  # the task input delivered before the fork
@@ -1034,10 +1066,11 @@ def versioned(base: type) -> type:
                 if had:  # its commands could read the removed-context copy, so the rebuild provides it
                     self._ctxvc_removed = Removed(store, ctxvc_fork_branch,
                                                   root / f"removed-rebuild-{branch.replace('/', '_')}", sandbox_dir,
-                                                  lookup="lookup.py" in original)
+                                                  lookup=f"{sandbox_dir}/lookup.py" in original)
                 if had_history:  # its commands could read the history repository, so the rebuild provides it
                     self._ctxvc_history = History(store, ctxvc_fork_branch,
-                                                  root / f"history-rebuild-{branch.replace('/', '_')}", history_dir)
+                                                  root / f"history-rebuild-{branch.replace('/', '_')}", history_dir,
+                                                  lookup=had_history_lookup)
             else:
                 store, branch = open_store(root)
 
@@ -1074,7 +1107,7 @@ def versioned(base: type) -> type:
                     self._rec._commit(start, protect, step=at.step, actor="researcher", kind="intervene",
                                       cause={**(cause or {}), "forked_from": at.sha})
             removed = Removed(store, branch, root / f"removed-{tag}", sandbox_dir, lookup=lookup) if recall else None
-            history = History(store, branch, root / f"history-{tag}", history_dir) if git else None
+            history = History(store, branch, root / f"history-{tag}", history_dir, lookup=lookup) if git else None
             instrument(self._ctx, self._budget, self._rec, lambda: self._ctxvc_offset + self.n_lm_calls, removed,
                        custody=custody, guard=check == "guard", hint=hint or None, history=history)
 

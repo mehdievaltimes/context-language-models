@@ -10,6 +10,8 @@
 #   none   no METHOD
 #   paper  METHOD=third_party/ContextBench/clm_exp/skills/clm/log_triage.md
 #   git    METHOD=ctxvc/skills/generic_git.md, run with --agent-kwarg ctxvc_git=true
+# A fourth arm, the history's own lookup command, is not yet run:
+#   git-lookup  METHOD=ctxvc/skills/generic_git_lookup.md, run with --agent-kwarg ctxvc_git=true --agent-kwarg ctxvc_lookup=true
 # Run them with PREFIX=lt scripts/run_pilot.sh <seed> <model> <trial-name> [options].
 # The window is 10,240 tokens, not the kv pilots' 8,192: the fixed prompt plus a method skill is about 4K, and the
 # model server's context is 12,288 tokens.
