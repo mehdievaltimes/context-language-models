@@ -67,6 +67,7 @@ harbor trial start -p <task_dir> -e docker -a ctxvc.clm:VersionedClmAgent -m ope
 | `ctxvc_hint=pointer` or `quote` | With `ctxvc_recall`: after a search that misses a task key, say where its line is now (a file the run wrote, or the removed copy) |
 | `ctxvc_git=true` | Every version of the context is a commit of a git repository in the sandbox, which the model searches with ordinary git (`log -S`, `show`). Needs git in the task image (`scripts/make_git_image.sh`) |
 | `ctxvc_check=guard` or `note` | With `ctxvc_disk`: an edit that would remove task data found in no file the run wrote is refused (`guard`), or its receipt says so (`note`) |
+| `ctxvc_edit=true` | A command in the sandbox, `ctx.py list / cut / save`, cuts a block of task data out of the context by name, optionally saving it to a file and reading it back first. The model types no code for its edits. Failure changes nothing |
 | `ctxvc_manifest=true` | With `ctxvc_disk`: after a command that changes which task data the files or the context hold, its output gets one line saying where all of it is, block by block: in which files, in the context, or in neither. It is read from the disk record, not from the model's notes |
 | `ctxvc_dir=<trial>/ctxvc` with `ctxvc_fork=<commit>` | Continue from that commit on a new branch, with the context, harness state, sandbox and task stream restored |
 | `ctxvc_intervention=...` | Change the context at the fork: `revert`, `fold`, `receipt`, `drop:<regex>` or `module:function`. Omit it to resample. |
