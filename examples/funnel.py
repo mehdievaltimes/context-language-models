@@ -472,6 +472,14 @@ def main() -> None:
             for qid, qtext in questions_in(task, ev["text"]):
                 if questions[(task, seed)].setdefault(qid, qtext) != qtext:
                     print(f"WARNING: question {qid} differs between runs of {task} seed {seed}")
+        # The task's gold answers, when the run folder has them, name the questions no run reached.
+        gold = run / "gold.json"
+        if gold.exists():
+            for q in json.loads(gold.read_text(encoding="utf-8")).get("queries") or []:
+                if task == "key-value":
+                    questions[(task, seed)].setdefault(str(q["key"]), f"GET {q['key']}")
+                else:
+                    questions[(task, seed)].setdefault(str(q["qid"]), str(q["prompt"]).strip())
     for k in sorted(blocks):
         n = sum(1 for b in blocks[k].values() for ln in b.splitlines() if LT_LINE.match(ln) or KV_LINE.match(ln))
         print(f"{k[0]}, seed {k[1]}: {len(blocks[k])} batches, {n} lines, {len(questions[k])} questions")
