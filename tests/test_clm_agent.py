@@ -1096,6 +1096,91 @@ PY""")  # noqa: E731
         with self.assertRaises(ForkError):
             self.run_agent([], cls="VersionedClmStream", skill="none", ctxvc_check="guard")
 
+    # ------------------------------------------------ ctxvc_lookup with ctxvc_git, ctxvc_manifest, ctxvc_edit
+
+    @staticmethod
+    def tool_output(sent, marker):
+        """The output of the command that printed `marker`, from the messages of the next model call."""
+        return next(m["content"] for m in reversed(sent) if marker in str(m.get("content")))
+
+    def test_history_lookup_command_finds_and_counts_task_data(self):
+        inst, _, n_ops = self.stream()
+        h = self.root / "sandbox" / ".ctx_history.git"
+        rows = [json.loads(l) for l in (inst / "chunks.jsonl").read_text().splitlines()]
+        first = next(l for r in rows for l in r["body"].splitlines() if l.startswith("SET "))
+        key = first.split()[1]
+        ready = lambda i: reply(f"Next operation {i}.", "echo READY_FOR_NEXT_OP")  # noqa: E731
+        script = [self.drop_batch("0000"), ready(1),
+                  reply("Find the line.", f"python3 {h}/lookup.py find 'SET {key} '"),
+                  reply("Count the lines.", f"python3 {h}/lookup.py count '^SET K'")]
+        script += [ready(i) for i in range(2, n_ops + 2)]
+        self.run_agent(script, cls="VersionedClmStream", skill="none",
+                       instruction="# Key-Value Store - test\nStore and recall.", ctxvc_git="true", ctxvc_lookup="true")
+        prompt = self.sent[0][0]["content"]
+        self.assertIn(f"python3 {h}/lookup.py", prompt)
+        self.assertNotIn("log -p -S 'TEXT'", prompt)  # the command, in place of the git recipes
+        self.assertTrue((h / "lookup.py").is_file())
+        found = self.tool_output(self.sent[3], first)
+        self.assertTrue(found.startswith("data   step 0    not in context"), found)
+        self.assertIn(first, found)
+        counted = self.tool_output(self.sent[4], "lines of task data")
+        self.assertEqual(counted.split()[0], "8")  # both batches, and nothing but their lines
+        uses = [e for e in self.store().log() if e.actor == "model" and e.kind == "exec" and e.cause.get("lookup")]
+        self.assertEqual([e.step for e in uses], [3, 4])
+        self.assertTrue(all(e.cause.get("history") for e in uses))
+
+    def test_storage_line_says_where_the_task_data_is(self):
+        _, _, n_ops = self.stream()
+        box = self.root / "sandbox" / "work"
+        box.mkdir()
+        ready = lambda i: reply(f"Next operation {i}.", "echo READY_FOR_NEXT_OP")  # noqa: E731
+        script = [self.save_and_drop_batch(box), ready(1), self.drop_batch("0001")] + [ready(i) for i in range(2, n_ops + 2)]
+        self.run_agent(script, cls="VersionedClmStream", instruction="# Key-Value Store - test\nStore and recall.",
+                       skill="none", ctxvc_disk=str(self.root / "sandbox"), ctxvc_manifest="true")
+        self.assertIn("## Storage check", self.sent[0][0]["content"])
+        saved = self.tool_output(self.sent[1], "[storage check:")
+        self.assertIn(f"[storage check: of the 4 lines of task data so far, your files hold 4 ({box}/kv.txt: block 0000); "
+                      "your context holds 0.]", saved)
+        # The marker turn changes nothing on disk or in the context: no line. The next batch arrives after it.
+        self.assertNotIn("[storage check:", self.tool_output(self.sent[2], "READY_FOR_NEXT_OP"))
+        dropped = self.tool_output(self.sent[3], "[storage check:")
+        self.assertIn("of the 8 lines of task data so far, your files hold 4", dropped)
+        self.assertIn("4 are in no file and not in your context (block 0001).]", dropped)
+        log = self.store().log()
+        recorded = [e.cause["manifest"] for e in log if e.actor == "model" and e.kind in ("exec", "edit") and e.cause.get("manifest")]
+        self.assertEqual([m["shown"] for m in recorded][:3], [True, False, True])
+        self.assertEqual(recorded[2]["nowhere"], 4)
+
+    def test_storage_line_needs_the_disk_record(self):
+        self.stream()
+        with self.assertRaises(ForkError):
+            self.run_agent([], cls="VersionedClmStream", skill="none", ctxvc_manifest="true")
+
+    def test_editing_command_cuts_blocks_by_name(self):
+        _, _, n_ops = self.stream()
+        tool = self.root / "sandbox" / ".ctx_tools" / "ctx.py"
+        ready = lambda i: reply(f"Next operation {i}.", "echo READY_FOR_NEXT_OP")  # noqa: E731
+        cut = reply("Cut the batch.", f"python3 {tool} cut && echo READY_FOR_NEXT_OP")
+        script = [cut, cut] + [ready(i) for i in range(n_ops + 2)]
+        self.run_agent(script, cls="VersionedClmStream", instruction="# Key-Value Store - test\nStore and recall.",
+                       skill="none", ctxvc_edit="true")
+        self.assertIn("## Editing commands", self.sent[0][0]["content"])
+        self.assertIn(f"python3 {tool}", self.sent[0][0]["content"])
+        self.assertIn(f"CONTEXT = {str(self.ctx_file)!r}", tool.read_text())  # pointed at this harness's file
+        first = self.tool_output(self.sent[1], "cut block 0000")
+        self.assertIn("cut block 0000 (4 lines; not saved). In its place: [block 0000 cut]", first)
+        self.assertIn("edit applied", first)
+        second = self.tool_output(self.sent[2], "cut block 0001")
+        self.assertIn("with the", second)  # the turns since the first cut went with it
+        log = self.store().log()
+        self.assertEqual([e.kind for e in log if e.kind in ("apply", "reject")][:2], ["apply", "apply"])
+        edits = [e for e in log if e.actor == "model" and e.kind == "edit"]
+        self.assertTrue(all(e.cause.get("edit_tool") for e in edits[:2]))
+        context = self.store().read(edits[1].sha, MIRROR)  # the file as the second cut left it
+        self.assertIn("[block 0000 cut]\n[block 0001 cut]", context)
+        self.assertNotIn("SET-BATCH 0001", context.split("[block 0001 cut]")[0])
+        self.assert_sent_matches_record(self.store(), "main")
+
 
 if __name__ == "__main__":
     unittest.main()
