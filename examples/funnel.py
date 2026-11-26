@@ -47,7 +47,10 @@ QUERY = re.compile(r"^QUERY (\d+): (.+)$", re.M)
 GET = re.compile(r"^GET (K\d+)\s*$", re.M)
 LOOKUP_Q = re.compile(r"message of the log line with req=(\S+?)\?")
 COUNT_Q = re.compile(r'How many \[(\w+)\] log lines are from service "([^"]+)"')
-ANSWER = re.compile(r"<<<ANSWER (qid|key)=(\S+?)>>>\n(.*?)\n<<<ANSWER END>>>", re.S)
+# What the benchmark's graders read (contextbench/graders/log.py and kv.py): any spacing, any case.
+LT_ANSWER = re.compile(r"<<<\s*ANSWER\s+qid\s*=\s*([0-9]+)\s*>>>(.*?)<<<\s*ANSWER\s+END\s*>>>", re.S | re.I)
+KV_ANSWER = re.compile(r"<<<\s*ANSWER\s+key\s*=\s*([^\s>]+)\s*>>>(.*?)<<<\s*ANSWER\s+END\s*>>>", re.S | re.I)
+NUMBER = re.compile(r"[-+]?\d+(?:\.\d+)?")
 LOOSE_ANSWER = re.compile(r"<<<ANSWER (qid|key)=(\S+?)>{1,3}\s*(?:\\n|\n)?(.*?)(?:\\n|\n)?<<<ANSWER END>{1,3}", re.S)
 HARNESS_LINE = re.compile(
     r"^\s*(\(exit_code=-?\d+\)|\[context: .*\]|\[LIVE_CTX_MAIN\.txt: .*\]|\[\[CTX_TURN .*\]\]|\[submit .*\])\s*$")
@@ -214,6 +217,28 @@ def norm_value(s: str) -> str:
     return TAG.sub("", s.strip()).strip()
 
 
+def normalize(s: str) -> str:
+    """As the graders compare: whitespace collapsed."""
+    return re.sub(r"\s+", " ", s.strip())
+
+
+def snapshot_texts(run: Path) -> list[str] | None:
+    """The grader's own input, when the run folder has it: every message of every context snapshot."""
+    d = run / "context_snapshots"
+    if not d.is_dir():
+        return None
+
+    def turn(p: Path) -> int:
+        m = re.search(r"turn-(\d+)", p.name)
+        return int(m.group(1)) if m else -1
+
+    out: list[str] = []
+    for p in sorted(d.glob("turn-*.json"), key=turn):
+        frame = json.loads(p.read_text(encoding="utf-8"))
+        out += [text_of(m.get("content")) for m in frame.get("messages") or [] if isinstance(m, dict)]
+    return out
+
+
 def count_shown(text: str, answer: str) -> bool:
     """A command output that is the count itself: a line holding just that number."""
     for ln in text.splitlines():
@@ -295,7 +320,8 @@ def analyse(run: Path, blocks: dict[str, str], all_questions: dict[str, str]) ->
     seen, system = load_seen(run)
     has_git = ".ctx_history.git" in system
     has_recall = ".ctx_removed" in system
-    read = read_texts(seen)
+    snapshots = snapshot_texts(run)
+    read = snapshots if snapshots is not None else read_texts(seen)
     read_blob, read_set = "\n".join(read), set(read)
     seen_blocks = {m.group(2) for ev in seen for t in seen_user_texts(ev) for m in BLOCK.finditer(t)}
 
@@ -363,16 +389,27 @@ def analyse(run: Path, blocks: dict[str, str], all_questions: dict[str, str]) ->
         row["read"] = in_ctx or any(ev["text"] in read_set for ev in hits)
 
         def correct(given: str) -> bool:
+            """The graders' rules: a lookup's message (tag dropped) or a key's value (tag kept) inside the
+            answer; a count as the one number the answer states."""
             if answer is None:
                 return False
-            return given.strip() == answer if kind == "count" else norm_value(given) == answer
+            g = normalize(given)
+            if task == "key-value":
+                return normalize(targets[0][1].group(2)) in g
+            if kind == "count":
+                return NUMBER.findall(g) == [answer]
+            return normalize(answer) in g
 
-        graded = [m.group(3) for m in ANSWER.finditer(read_blob) if m.group(1) == label and m.group(2) == qid]
+        answer_rx = LT_ANSWER if task == "log triage" else KV_ANSWER
+
+        def answers_in(text: str) -> list[str]:
+            return [m.group(2) for m in answer_rx.finditer(text) if normalize(m.group(1)) == qid]
+
+        graded = answers_in(read_blob)
         row["scored"] = any(correct(a) for a in graded)
-        row["printed"] = " | ".join(a.replace("\n", " ")[:60] for a in graded)
+        row["printed"] = " | ".join(normalize(a)[:60] for a in graded)
         after = [ev for ev in trace[qa:] if ev["ev"] in ("output", "reply")]
-        printed = [m.group(3) for ev in after for m in ANSWER.finditer(ev["text"])
-                   if m.group(1) == label and m.group(2) == qid]
+        printed = [a for ev in after for a in answers_in(ev["text"])]
         loose = [m.group(3) for ev in after for m in LOOSE_ANSWER.finditer(ev["text"])
                  if m.group(1) == label and m.group(2) == qid]
         held = {k for k in where if not k.startswith("lost")}
