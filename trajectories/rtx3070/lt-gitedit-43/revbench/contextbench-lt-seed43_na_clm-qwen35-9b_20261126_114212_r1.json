@@ -1,0 +1,63 @@
+{
+  "binary": "contextbench/lt-seed43",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 31,
+  "reasoning_used": 31,
+  "hints": 0,
+  "wall_time": 124.5,
+  "last_message": "I need to compact my context urgently. I have two log blocks (0010, 0011) and the context is at 8793/9216 tokens. I need to cut these blocks since they won't be needed again until a query comes about them. Let me cut them.",
+  "tokens": {
+    "input_tokens": 217298,
+    "cached_input_tokens": 153302,
+    "output_tokens": 3048,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 220346
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.8333333333333334,
+      "max": 1.0,
+      "matched": 5.0,
+      "total": 6.0,
+      "n_answered": 5.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed43_na_clm-qwen35-9b_20261126_114212_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed43_na_clm-qwen35-9b_20261126_114212_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "7422e1eaf436010a98c4cc1095329efa6a959ccb",
+    "branch": "main",
+    "verified": true,
+    "events": 136,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true,
+      "ctxvc_edit": true
+    }
+  }
+}

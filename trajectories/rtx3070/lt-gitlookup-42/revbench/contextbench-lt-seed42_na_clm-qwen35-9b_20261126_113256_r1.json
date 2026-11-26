@@ -1,0 +1,63 @@
+{
+  "binary": "contextbench/lt-seed42",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 24,
+  "reasoning_used": 25,
+  "hints": 0,
+  "wall_time": 129.8,
+  "last_message": "This is the final query. I have the answer: 17. I need to submit the ANSWER block and then mark the task as complete.",
+  "tokens": {
+    "input_tokens": 127149,
+    "cached_input_tokens": 79516,
+    "output_tokens": 4632,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 131781
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": true,
+    "additional_info": {
+      "score": 1.0,
+      "max": 1.0,
+      "matched": 6.0,
+      "total": 6.0,
+      "n_answered": 6.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed42_na_clm-qwen35-9b_20261126_113256_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed42_na_clm-qwen35-9b_20261126_113256_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "2b169cf53dd5bd9a4e58e1ef4478c3ce5609ed57",
+    "branch": "main",
+    "verified": true,
+    "events": 111,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true,
+      "ctxvc_lookup": true
+    }
+  }
+}

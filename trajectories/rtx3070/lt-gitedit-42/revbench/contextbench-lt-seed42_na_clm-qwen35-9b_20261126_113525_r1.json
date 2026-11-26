@@ -1,0 +1,63 @@
+{
+  "binary": "contextbench/lt-seed42",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 31,
+  "reasoning_used": 32,
+  "hints": 0,
+  "wall_time": 119.8,
+  "last_message": "The task is complete. I've answered all 5 queries:\n- Query 0: req=45378216 message → \"exhausted shard backlog connection refused quota handshake shard upstream\"\n- Query 1: req=7917d3e7 message → \"token shard heartbeat token upstream timeout\"\n- Query 2: req=415e96c4 message → \"quota timeout shard latency miss\"\n- Query 3: [INFO] db-proxy count → 26\n- Query 4: [ERROR] db-proxy count → 8\n- Query 5: [WARN] worker count → 17",
+  "tokens": {
+    "input_tokens": 226127,
+    "cached_input_tokens": 164841,
+    "output_tokens": 2820,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 228947
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.8333333333333334,
+      "max": 1.0,
+      "matched": 5.0,
+      "total": 6.0,
+      "n_answered": 6.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed42_na_clm-qwen35-9b_20261126_113525_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed42_na_clm-qwen35-9b_20261126_113525_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "cc25185d57511d1628959536befa87d4b5af4f62",
+    "branch": "main",
+    "verified": true,
+    "events": 130,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true,
+      "ctxvc_edit": true
+    }
+  }
+}

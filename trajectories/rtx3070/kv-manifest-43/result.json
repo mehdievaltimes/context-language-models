@@ -1,0 +1,31 @@
+{
+  "rewards": {
+    "reward": 0.3333333333333333,
+    "reward_attempted": 1.0,
+    "n_answered": 2.0,
+    "matched": 2.0,
+    "total": 6.0,
+    "n_snapshots": 43.0,
+    "graded_from": "snapshots",
+    "grader_valid": 1.0,
+    "agent_peak_tokens": 6248.0,
+    "agent_mean_tokens": 4366.6511627906975
+  },
+  "graded_from": "snapshots",
+  "terminated_by": "stream_exhausted",
+  "agent_dir": "/logs/agent",
+  "stream": {
+    "n_ops_delivered": 15,
+    "n_ops_total": 15,
+    "terminated_by": "stream_exhausted",
+    "n_refusals": 0,
+    "n_explains": 7,
+    "stream": {
+      "count": 15,
+      "sha256": "a38960d07b2b2981dcdb489566c46005486539d53479fafbad5c0b7fd97e5897",
+      "verified": true,
+      "path": "/app/stream/chunks.jsonl",
+      "removed": true
+    }
+  }
+}

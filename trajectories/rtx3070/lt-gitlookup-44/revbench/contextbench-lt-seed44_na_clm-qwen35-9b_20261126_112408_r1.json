@@ -1,0 +1,63 @@
+{
+  "binary": "contextbench/lt-seed44",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 27,
+  "reasoning_used": 30,
+  "hints": 0,
+  "wall_time": 208.1,
+  "last_message": "I'm at my context limit and this is my final turn. I need to compact the context and finish the task. Looking at the task, it seems like I was processing log batches and need to answer queries. But I don't see any queries yet - I've been cutting blocks.\n\nLet me check what's in my context now and see if there are any queries I need to answer. I need to be very careful and compact aggressively.\n\nLet me first check what's in the context file now.",
+  "tokens": {
+    "input_tokens": 232644,
+    "cached_input_tokens": 115644,
+    "output_tokens": 7278,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 239922
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.0,
+      "max": 1.0,
+      "matched": 0.0,
+      "total": 6.0,
+      "n_answered": 1.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed44_na_clm-qwen35-9b_20261126_112408_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed44_na_clm-qwen35-9b_20261126_112408_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "c769595ab363b4aa35a8bf7b13090cda6e703c40",
+    "branch": "main",
+    "verified": true,
+    "events": 138,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true,
+      "ctxvc_lookup": true
+    }
+  }
+}

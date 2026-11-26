@@ -1,0 +1,48 @@
+{
+  "queries": [
+    {
+      "qid": 0,
+      "key": "K00094",
+      "value": "trellis marble orbit spruce garnet pewter pewter saffron nimbus lattice cedar cinder thistle saffron fathom fathom garnet cinder copper lattice willow crimson auburn harbor #eb054aee"
+    },
+    {
+      "qid": 1,
+      "key": "K00044",
+      "value": "meadow meadow cobalt willow mistral lantern garnet auburn orbit cobalt cobble cobalt indigo willow saffron quartz trellis boulder lattice marble saffron verdant auburn kindle #9b8062bc"
+    },
+    {
+      "qid": 2,
+      "key": "K00030",
+      "value": "pewter nimbus crimson marble meadow ember auburn orbit lantern garnet lattice willow marble trellis ember auburn orbit zebra trellis auburn lattice marble quartz saffron #56a355b4"
+    },
+    {
+      "qid": 3,
+      "key": "K00118",
+      "value": "kindle auburn nimbus willow willow nimbus cedar quartz saffron quartz garnet boulder pewter lantern kindle russet falcon garnet glacier cedar marble mistral vellum indigo #c98c1829"
+    },
+    {
+      "qid": 4,
+      "key": "K00159",
+      "value": "auburn boulder auburn thistle trellis willow lantern vellum boulder russet vellum glacier crimson copper quartz thistle crimson russet boulder cobalt lattice verdant cedar falcon #4ff1770f"
+    },
+    {
+      "qid": 5,
+      "key": "K00133",
+      "value": "thistle marble marble spruce glacier cinder trellis orbit nimbus garnet lantern crimson kindle cobble zebra meadow mistral crimson ember cobalt lattice onyx spruce thistle #0a008816"
+    }
+  ],
+  "meta": {
+    "task_family": "kv_store",
+    "seed": 43,
+    "records": 180,
+    "value_words": 24,
+    "records_per_chunk": 20,
+    "queries": 6,
+    "n_set": 180,
+    "n_get": 6,
+    "n_batches": 9,
+    "n_actions": 15,
+    "approx_value_tokens": 8727,
+    "approx_per_value_tokens": 48
+  }
+}
