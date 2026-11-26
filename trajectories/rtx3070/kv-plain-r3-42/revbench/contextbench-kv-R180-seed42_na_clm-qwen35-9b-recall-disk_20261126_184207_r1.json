@@ -1,0 +1,63 @@
+{
+  "binary": "contextbench/kv-R180-seed42",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b-recall-disk",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 54,
+  "reasoning_used": 55,
+  "hints": 0,
+  "wall_time": 454.2,
+  "last_message": "K00173 is not in the file (which contains K00040-K00159). I need to output an ANSWER block indicating the key was not found.",
+  "tokens": {
+    "input_tokens": 271434,
+    "cached_input_tokens": 211597,
+    "output_tokens": 22614,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 294048
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.16666666666666666,
+      "max": 1.0,
+      "matched": 1.0,
+      "total": 6.0,
+      "n_answered": 3.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-kv-R180-seed42_na_clm-qwen35-9b-recall-disk_20261126_184207_r1.json",
+  "reasoning_file": "data/contextbench-kv-R180-seed42_na_clm-qwen35-9b-recall-disk_20261126_184207_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "0aa387a8577936e225cbb9d959701f770da94ad2",
+    "branch": "main",
+    "verified": true,
+    "events": 215,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 8192,
+    "kwargs": {
+      "context_budget_tokens": 8192,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_recall": true,
+      "ctxvc_disk": true
+    }
+  }
+}

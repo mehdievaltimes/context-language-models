@@ -1,0 +1,63 @@
+{
+  "binary": "contextbench/lt-seed43",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 27,
+  "reasoning_used": 27,
+  "hints": 0,
+  "wall_time": 135.9,
+  "last_message": "The lookup found the log line for req=6ef66ae2. The message is: \"retry deadlock upstream deadlock cache exhausted\"\n\nNow I need to:\n1. Answer the query with an ANSWER block\n2. Compact my context since we're at ~75% budget\n3. End with READY_FOR_NEXT_OP\n\nLet me answer the query first, then compact the context.",
+  "tokens": {
+    "input_tokens": 205009,
+    "cached_input_tokens": 146274,
+    "output_tokens": 4503,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 209512
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.5,
+      "max": 1.0,
+      "matched": 3.0,
+      "total": 6.0,
+      "n_answered": 4.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed43_na_clm-qwen35-9b_20261126_192101_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed43_na_clm-qwen35-9b_20261126_192101_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "afd62982a5b1188d9f4a0f0b547d619e5ed06a22",
+    "branch": "main",
+    "verified": true,
+    "events": 129,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true,
+      "ctxvc_lookup": true
+    }
+  }
+}

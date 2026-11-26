@@ -1,0 +1,64 @@
+{
+  "binary": "contextbench/kv-R180-seed44",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b-recall-disk",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 59,
+  "reasoning_used": 60,
+  "hints": 0,
+  "wall_time": 359.3,
+  "last_message": "The context is at 6198/7168 tokens - I need to compact it urgently. I've learned that:\n1. K00029 is NOT in /tmp/kv_store_backup.txt (K00000-K00019)\n2. K00029 is NOT in /tmp/kv_store.txt (K00040-K00159)\n\nThis means K00029 must be somewhere else, or the file format is different. Let me check what keys exist and find K00029.\n\nI need to compact the context file now. The current file has minimal info. Let me replace it with a compact summary and then search for K00029.",
+  "tokens": {
+    "input_tokens": 302898,
+    "cached_input_tokens": 244797,
+    "output_tokens": 16139,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 319037
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.3333333333333333,
+      "max": 1.0,
+      "matched": 2.0,
+      "total": 6.0,
+      "n_answered": 2.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-kv-R180-seed44_na_clm-qwen35-9b-recall-disk_20261126_175841_r1.json",
+  "reasoning_file": "data/contextbench-kv-R180-seed44_na_clm-qwen35-9b-recall-disk_20261126_175841_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "a21069705e743b08e83885e63bc7fe198e2b8b01",
+    "branch": "main",
+    "verified": true,
+    "events": 226,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 8192,
+    "kwargs": {
+      "context_budget_tokens": 8192,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "observation_max_chars": 2000,
+      "ctxvc_recall": true,
+      "ctxvc_disk": true
+    }
+  }
+}

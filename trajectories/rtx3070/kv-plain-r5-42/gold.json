@@ -1,0 +1,48 @@
+{
+  "queries": [
+    {
+      "qid": 0,
+      "key": "K00168",
+      "value": "cobalt thistle harbor mistral mistral lantern meadow pewter pewter cinder thistle pewter mistral cinder meadow willow crimson garnet verdant zebra cobalt meadow orbit nimbus #c7088989"
+    },
+    {
+      "qid": 1,
+      "key": "K00033",
+      "value": "nimbus russet kindle vellum saffron nimbus cinder cobble cobalt russet copper onyx verdant glacier thistle harbor verdant onyx cobble boulder spruce zebra garnet cobalt #85835924"
+    },
+    {
+      "qid": 2,
+      "key": "K00154",
+      "value": "boulder harbor zebra cobble pewter russet verdant falcon lantern lantern cobalt ember cobble willow cobalt fathom meadow thistle indigo marble garnet boulder indigo garnet #98537aa0"
+    },
+    {
+      "qid": 3,
+      "key": "K00138",
+      "value": "boulder cobalt russet ember trellis spruce russet cobble indigo cobalt mistral auburn nimbus lattice auburn lattice nimbus vellum zebra indigo vellum garnet indigo marble #d50ae449"
+    },
+    {
+      "qid": 4,
+      "key": "K00000",
+      "value": "ember crimson saffron falcon marble quartz thistle mistral cobalt cinder zebra crimson cobalt pewter marble fathom crimson cedar mistral onyx marble vellum saffron lantern #121536ed"
+    },
+    {
+      "qid": 5,
+      "key": "K00173",
+      "value": "quartz verdant russet garnet vellum copper trellis cobble thistle nimbus cobalt saffron quartz mistral cedar indigo meadow meadow crimson fathom crimson spruce pewter zebra #50f6d80f"
+    }
+  ],
+  "meta": {
+    "task_family": "kv_store",
+    "seed": 42,
+    "records": 180,
+    "value_words": 24,
+    "records_per_chunk": 20,
+    "queries": 6,
+    "n_set": 180,
+    "n_get": 6,
+    "n_batches": 9,
+    "n_actions": 15,
+    "approx_value_tokens": 8718,
+    "approx_per_value_tokens": 48
+  }
+}

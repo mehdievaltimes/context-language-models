@@ -1,0 +1,64 @@
+{
+  "binary": "contextbench/kv-R180-seed44",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b-recall-disk",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 16,
+  "reasoning_used": 16,
+  "hints": 0,
+  "wall_time": 163.3,
+  "last_message": "The context limit has been reached. I need to compact my context file and then continue with the task. Let me check what's in the kvstore.txt file and see if there are any GET operations to handle.\n\nFirst, let me compact the context file by keeping only the essential information - the SET-BATCH operations and any GET operations that need answers.\n\nLooking at the context, I can see:\n1. Turn 1: SET-BATCH 0000 with keys K00000-K00019\n2. Turn 6: A CONTEXT BUDGET NUDGE\n\nThe context file contains the raw SET-BATCH data. I should have already stored this in /tmp/kvstore.txt. Let me check if there are any GET operations and verify my stored data.\n\nSince I'm at the final turn, I need to:\n1. Compact the context file\n2. Check if there are any GET operations to answer\n3. Submit the final output if needed\n\nLet me first check the kvstore.txt to see what keys I've stored, and then check if there are any GET operations in the context.",
+  "tokens": {
+    "input_tokens": 95520,
+    "cached_input_tokens": 54878,
+    "output_tokens": 7772,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 103292
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.0,
+      "max": 1.0,
+      "matched": 0.0,
+      "total": 6.0,
+      "n_answered": 0.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-kv-R180-seed44_na_clm-qwen35-9b-recall-disk_20261126_190426_r1.json",
+  "reasoning_file": "data/contextbench-kv-R180-seed44_na_clm-qwen35-9b-recall-disk_20261126_190426_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "79b846900f611f02236e7ea4736147dc5183adad",
+    "branch": "main",
+    "verified": true,
+    "events": 73,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 8192,
+    "kwargs": {
+      "context_budget_tokens": 8192,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "observation_max_chars": 2000,
+      "ctxvc_recall": true,
+      "ctxvc_disk": true
+    }
+  }
+}

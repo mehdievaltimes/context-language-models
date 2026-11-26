@@ -1,0 +1,64 @@
+{
+  "binary": "contextbench/kv-R180-seed42",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b-recall-disk",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 30,
+  "reasoning_used": 30,
+  "hints": 0,
+  "wall_time": 237.0,
+  "last_message": "The task says I'm at my FINAL turn and the session will end after this. I need to:\n1. Offload batch 0007 to the file\n2. Check if there are any GET operations to answer\n3. Submit the final output\n\nLet me first offload the batch to the file, then check for any GET operations.",
+  "tokens": {
+    "input_tokens": 151770,
+    "cached_input_tokens": 97368,
+    "output_tokens": 10749,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 162519
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.0,
+      "max": 1.0,
+      "matched": 0.0,
+      "total": 6.0,
+      "n_answered": 0.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-kv-R180-seed42_na_clm-qwen35-9b-recall-disk_20261126_193757_r1.json",
+  "reasoning_file": "data/contextbench-kv-R180-seed42_na_clm-qwen35-9b-recall-disk_20261126_193757_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "9219133d623aa64a227c887da915a6b7d92e320f",
+    "branch": "main",
+    "verified": true,
+    "events": 127,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 8192,
+    "kwargs": {
+      "context_budget_tokens": 8192,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_recall": true,
+      "ctxvc_disk": true,
+      "ctxvc_manifest": true
+    }
+  }
+}

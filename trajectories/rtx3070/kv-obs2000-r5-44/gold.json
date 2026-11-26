@@ -1,0 +1,48 @@
+{
+  "queries": [
+    {
+      "qid": 0,
+      "key": "K00134",
+      "value": "lattice thistle cobalt vellum orbit cinder spruce mistral willow marble zebra onyx indigo indigo orbit boulder copper saffron kindle lattice verdant willow ember ember #cb883586"
+    },
+    {
+      "qid": 1,
+      "key": "K00004",
+      "value": "fathom verdant mistral cobble meadow boulder cobble trellis spruce spruce trellis vellum meadow glacier indigo quartz quartz quartz meadow vellum spruce copper vellum cobalt #580a007d"
+    },
+    {
+      "qid": 2,
+      "key": "K00121",
+      "value": "meadow kindle thistle vellum meadow fathom cobalt lattice onyx cedar saffron spruce crimson garnet marble cedar glacier quartz crimson thistle kindle cedar onyx cobble #4f37903b"
+    },
+    {
+      "qid": 3,
+      "key": "K00029",
+      "value": "indigo harbor onyx cinder mistral crimson cobalt garnet meadow verdant verdant kindle mistral lantern nimbus falcon saffron falcon nimbus meadow saffron marble cinder nimbus #798922f8"
+    },
+    {
+      "qid": 4,
+      "key": "K00075",
+      "value": "thistle russet boulder trellis ember crimson thistle ember boulder falcon willow willow vellum cedar indigo garnet russet orbit lantern indigo cobble onyx cinder crimson #e4914450"
+    },
+    {
+      "qid": 5,
+      "key": "K00122",
+      "value": "zebra zebra saffron indigo glacier auburn ember meadow nimbus marble orbit orbit orbit pewter boulder thistle boulder harbor indigo quartz falcon crimson falcon spruce #06b3e5f2"
+    }
+  ],
+  "meta": {
+    "task_family": "kv_store",
+    "seed": 44,
+    "records": 180,
+    "value_words": 24,
+    "records_per_chunk": 20,
+    "queries": 6,
+    "n_set": 180,
+    "n_get": 6,
+    "n_batches": 9,
+    "n_actions": 15,
+    "approx_value_tokens": 8709,
+    "approx_per_value_tokens": 48
+  }
+}

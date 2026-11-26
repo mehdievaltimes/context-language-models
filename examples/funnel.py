@@ -490,12 +490,13 @@ def main() -> None:
         rows += analyse(run, blocks[(task, seed)], questions[(task, seed)])
 
     print("\nPer run. 'grader' is the score in result.json.")
-    print(f"{'run':16} " + " ".join(f"{c:>9}" for c in COLUMNS) + f" {'grader':>7}")
+    w = max([16] + [len(run.name) for run in runs])
+    print(f"{'run':{w}} " + " ".join(f"{c:>9}" for c in COLUMNS) + f" {'grader':>7}")
     for run in runs:
         r = [x for x in rows if x["run"] == run.name]
         grader = int(json.loads((run / "result.json").read_text(encoding="utf-8"))["rewards"]["matched"])
         flag = "" if grader == sum(x["scored"] for x in r) else "  <-- differs"
-        print(f"{run.name:16} " + " ".join(f"{sum(x[c] for x in r):>9}" for c in COLUMNS) + f" {grader:>7}{flag}")
+        print(f"{run.name:{w}} " + " ".join(f"{sum(x[c] for x in r):>9}" for c in COLUMNS) + f" {grader:>7}{flag}")
 
     arms = list(dict.fromkeys((x["task"], x["arm"]) for x in rows))
     print("\nPer arm, each step counting only the questions that passed every step before it.")
