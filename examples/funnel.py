@@ -22,6 +22,8 @@ For each question:
 
 Where each question stopped is given as a reason, for example "data lost: a rollback removed
 the batch before the model saw it". Each run's score is checked against its result.json.
+Each arm's rollbacks are also counted by what arrived just before them: a new task input, a
+long or a short command output, a harness notice or a reply with no command.
 
 These runs have no record of the sandbox's files, so what a file held is read off the
 commands that wrote it: here-documents, `cat a b > c`, and the paper method's offload
@@ -64,6 +66,7 @@ ARMS = {  # folder prefix -> (task, arm); a longer prefix before its shorter one
     "lt-git": ("log triage", "git"),
 }
 COLUMNS = ["delivered", "arrived", "kept", "looked", "found", "read", "scored"]
+LONG_OUTPUT = 2000  # characters: where a command output counts as long in the rollback summary
 
 
 def text_of(content) -> str:
@@ -101,6 +104,8 @@ def load_trace(run: Path) -> list[dict]:
             out.append({"ev": "output", "cmd": meta.get("command") or "", "text": text_of(content)})
         elif event == "harness/rollback":
             out.append({"ev": "rollback"})
+        elif event in ("harness/append", "harness/remind"):
+            out.append({"ev": "notice", "text": text_of(content)})
         elif event == "model/append" and isinstance(content, list):
             for p in content:
                 if isinstance(p, dict) and p.get("type") == "text":
@@ -254,6 +259,27 @@ def places(cmd: str) -> set[str]:
     if re.search(r"/(tmp|app)/(?!\.ctx_history|\.ctx_removed|\.live_ctx)", cmd):
         got.add("file")
     return got
+
+
+def rollback_triggers(trace: list[dict]) -> Counter:
+    """What arrived just before each rollback: the addition that took the context over its limit."""
+    out = Counter()
+    for i, ev in enumerate(trace):
+        if ev["ev"] != "rollback":
+            continue
+        prev = next((e for e in reversed(trace[:i]) if e["ev"] != "rollback"), None)
+        if prev is None:
+            out["nothing before it"] += 1
+        elif prev["ev"] == "input":
+            out["a new task input"] += 1
+        elif prev["ev"] == "output":
+            out[f"an output over {LONG_OUTPUT:,} chars" if len(prev["text"]) > LONG_OUTPUT
+                else f"an output of {LONG_OUTPUT:,} chars or less"] += 1
+        elif prev["ev"] == "notice":
+            out["a harness notice"] += 1
+        else:
+            out["a reply with no command"] += 1
+    return out
 
 
 # ---- the funnel ----
@@ -431,6 +457,15 @@ def main() -> None:
         print(f"  {task} / {arm}")
         for why, n in Counter(x["why"] for x in r).most_common():
             print(f"    {n:2}  {why}  ({', '.join(sorted({x['run'] for x in r if x['why'] == why}))})")
+
+    print("\nRollbacks, by what arrived just before each.")
+    for task, arm in arms:
+        trig = Counter()
+        for run in runs:
+            if run_meta(run)[:2] == (task, arm):
+                trig += rollback_triggers(load_trace(run))
+        detail = "; ".join(f"{n} after {what}" for what, n in trig.most_common()) or "none"
+        print(f"  {task} / {arm}: {sum(trig.values())}  ({detail})")
 
     if out_csv:
         with open(out_csv, "w", newline="", encoding="utf-8") as f:

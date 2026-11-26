@@ -219,7 +219,7 @@ Follow these in order. Step 1 was checked on a fresh clone on the Mac (Python 3.
    scripts/run_pilot.sh 44 openai/qwen3.5-9b smoke-hint \
        --agent-kwarg ctxvc_recall=true --agent-kwarg ctxvc_disk=true --agent-kwarg ctxvc_hint=pointer
    ```
-   `run_pilot.sh` fixes the Mac pilots' harness settings (8,192-token budget, 1,024 reserve, `max_tokens=2048`, reminders on, 6 rollbacks, 60 model calls) and takes the ctxvc arm as extra options. Docker builds the task image on the first run.
+   `run_pilot.sh` fixes the Mac pilots' harness settings (8,192-token budget, 1,024 reserve, `max_tokens=2048`, reminders on, 6 rollbacks, 60 model calls) and takes the ctxvc arm as extra options. Docker builds the task image on the first run. `OBS_CHARS=<n>` sets upstream's own output limit, `observation_max_chars` (10,000 when unset): a command output longer than n characters is cut to its first and last n/2 characters.
 5. **Read what happened.**
    ```bash
    python -m ctxvc verify runs/trials/smoke-hint/ctxvc/history.git      # the record is intact
@@ -229,6 +229,7 @@ Follow these in order. Step 1 was checked on a fresh clone on the Mac (Python 3.
    A model that is faster and bigger than the Mac's 4-bit 9B will not give the same numbers; what has to match is that the history verifies and its counts agree with the harness's own logs.
 6. **The runs that were deferred to the server.** Each is `run_pilot.sh <seed> openai/<served name> <trial-name> <arm options>`:
    - the hint repeats on seeds 42 and 43 (`ctxvc_recall=true ctxvc_disk=true ctxvc_hint=pointer`), and without the hint for comparison;
+   - a smaller output limit, against the same arm without it: `OBS_CHARS=2000 scripts/run_pilot.sh ...`. Upstream already trims the newest output to the room left under the limit, so a smaller limit works by keeping the context smaller between rollbacks. `python3 examples/funnel.py` counts each run's rollbacks by what arrived just before them; in the recorded runs, 12 of 33 came right after an output of more than 2,000 characters;
    - the lookup command, to see whether the model calls it unprompted (`ctxvc_recall=true ctxvc_lookup=true`; the record flags each use as `cause.lookup`);
    - the git history (`ctxvc_git=true`), against the hint and lookup arms and no arm, all on the same git-image tasks: `scripts/make_git_image.sh`, then `OUT=runs/pilot-git IMAGE=ctxvc-git:3.12-slim scripts/make_pilot_tasks.sh`, then `TASKS=runs/pilot-git/tasks scripts/run_pilot.sh <seed> openai/qwen3.5-9b <trial-name> --agent-kwarg ctxvc_git=true` (the record flags each use as `cause.history`);
    - Qwen3.6-27B: serve it with `scripts/serve_vllm.sh` and no arguments, and pass `openai/qwen36-27b`. At the paper's 32K budget use the benchmark's own tasks (`third_party/ContextBench/tasks/kv-store-R1000-seed42` and the others there) with `scripts/run_trial.sh`, not the 8K pilot tasks, and size the window at 65,536.

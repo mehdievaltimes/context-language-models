@@ -11,6 +11,8 @@
 # Needs the tasks (scripts/make_pilot_tasks.sh; TASKS=<dir> to use others, e.g. runs/pilot-git/tasks)
 # and a model server on PORT (default 8008). The git-history arm: --agent-kwarg ctxvc_git=true.
 # PREFIX=lt runs the log-triage tasks (scripts/make_logtriage_tasks.sh) and BUDGET=10240 their window.
+# OBS_CHARS=<n> cuts every command output to n characters, head and tail (upstream's observation_max_chars;
+# 10000 when unset).
 # The history lands in runs/trials/<trial-name>/ctxvc/history.git.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -24,4 +26,4 @@ exec "$ROOT/scripts/run_trial.sh" "$task" "$model" --trial-name "$name" \
     --agent-kwarg max_tokens=2048 --agent-kwarg skill=none \
     --agent-kwarg nudge_ratios=0.25,0.5,0.75 --agent-kwarg persistent_nudge_ratio=adaptive \
     --agent-kwarg max_num_retry_on_limit=6 --agent-kwarg retry_edit_margin_tokens=1024 \
-    --agent-kwarg lm_call_cap=60 "$@"
+    --agent-kwarg lm_call_cap=60 ${OBS_CHARS:+--agent-kwarg "observation_max_chars=$OBS_CHARS"} "$@"
