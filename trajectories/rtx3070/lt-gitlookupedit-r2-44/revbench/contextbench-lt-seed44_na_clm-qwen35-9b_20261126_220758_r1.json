@@ -1,0 +1,64 @@
+{
+  "binary": "contextbench/lt-seed44",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 36,
+  "reasoning_used": 36,
+  "hints": 0,
+  "wall_time": 123.0,
+  "last_message": "The count is 5. This is the final query (query 5), and after this there are 0 operations remaining. I need to answer this query and then the task will end.",
+  "tokens": {
+    "input_tokens": 223153,
+    "cached_input_tokens": 183885,
+    "output_tokens": 3239,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 226392
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.8333333333333334,
+      "max": 1.0,
+      "matched": 5.0,
+      "total": 6.0,
+      "n_answered": 5.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed44_na_clm-qwen35-9b_20261126_220758_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed44_na_clm-qwen35-9b_20261126_220758_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "316ab6a5f29bc7a85cdb62538fd5e147f5086ebc",
+    "branch": "main",
+    "verified": true,
+    "events": 146,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true,
+      "ctxvc_lookup": true,
+      "ctxvc_edit": true
+    }
+  }
+}

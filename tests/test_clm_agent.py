@@ -1181,6 +1181,32 @@ PY""")  # noqa: E731
         self.assertNotIn("SET-BATCH 0001", context.split("[block 0001 cut]")[0])
         self.assert_sent_matches_record(self.store(), "main")
 
+    def test_lookup_and_editing_commands_together(self):
+        inst, _, n_ops = self.stream()
+        h = self.root / "sandbox" / ".ctx_history.git"
+        tool = self.root / "sandbox" / ".ctx_tools" / "ctx.py"
+        rows = [json.loads(l) for l in (inst / "chunks.jsonl").read_text().splitlines()]
+        first = next(l for r in rows for l in r["body"].splitlines() if l.startswith("SET "))
+        key = first.split()[1]
+        ready = lambda i: reply(f"Next operation {i}.", "echo READY_FOR_NEXT_OP")  # noqa: E731
+        script = [reply("Cut the batch.", f"python3 {tool} cut && echo READY_FOR_NEXT_OP"),
+                  reply("Find the line.", f"python3 {h}/lookup.py find 'SET {key} '")]
+        script += [ready(i) for i in range(n_ops + 2)]
+        self.run_agent(script, cls="VersionedClmStream", skill="none",
+                       instruction="# Key-Value Store - test\nStore and recall.",
+                       ctxvc_git="true", ctxvc_lookup="true", ctxvc_edit="true")
+        prompt = self.sent[0][0]["content"]
+        self.assertIn(f"python3 {h}/lookup.py", prompt)  # both commands are described
+        self.assertIn(f"python3 {tool}", prompt)
+        self.assertIn("edit applied", self.tool_output(self.sent[1], "cut block 0000"))
+        found = self.tool_output(self.sent[2], first)  # the line the command cut, back from the history
+        self.assertTrue(found.startswith("data   step 0    not in context"), found)
+        log = self.store().log()
+        self.assertTrue([e for e in log if e.actor == "model" and e.kind == "exec" and e.cause.get("lookup")])
+        edits = [e for e in log if e.actor == "model" and e.kind == "edit"]
+        self.assertTrue(edits and edits[0].cause.get("edit_tool"))
+        self.assert_sent_matches_record(self.store(), "main")
+
 
 if __name__ == "__main__":
     unittest.main()

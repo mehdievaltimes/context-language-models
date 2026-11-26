@@ -91,7 +91,7 @@ The section numbers are those of [results.md](results.md). Sections 1 to 11 use 
 | 10 | When the model's search misses, say where the line is | 5 of 6 |
 | 11 | Give the history as a git repository | Told only that it exists: 0 of 6 and never used. Told exactly how: 5 of 6 |
 | 12 | The same on a second task, log triage, beside the paper's own method, on three seeds | Paper's method (move each batch to a file): 15 of 18. Git, told exactly how: 7 of 18, with lookups almost as good (7 of 9 against 9 of 9) and every count wrong, because of a mistake in the count command we gave it. With the command corrected: 16 of 18 answers found, as with the paper's method, and 10 of 18 scored, because one run never printed its answers in the required form. No method: 3 of 18 |
-| 13 | Section 12's git method on a desktop GPU, with a command that cuts a batch by name, one that counts only the task's data, and a line saying where the data is; five runs per arm and seed | Cut by command: 80 of 90 against 60, and it never broke, where the cut the model typed broke in 5 of 30 runs. Search by command: every question right in the 11 runs whose cut held. Told where its data is: no help |
+| 13 | Section 12's git method on a desktop GPU, with a command that cuts a batch by name, one that counts only the task's data, and a line saying where the data is; five runs per arm and seed | Cut by command: 80 of 90 against 60, and it never broke, where the cut the model typed broke in 5 of 30 runs. Search by command: every question right in the 11 runs whose cut held. Both commands: every answer found, 84 of 90. Told where its data is: no help |
 
 ## Where that leaves us
 
@@ -99,7 +99,7 @@ The section numbers are those of [results.md](results.md). Sections 1 to 11 use 
 
 **Looking also needs a clean search.** On the second task (section 12) the model was told how and did search the history. Its lookups were almost as good as with the paper's method, which keeps the data in files. Its counts were all wrong: the history also holds the model's own text, the question among it, and the count command we gave it counted that too. With the command corrected, it found as many right answers as the paper's method (16 of 18), and the remaining misses were again its own words matching the search, or answers it never printed. The paper's method lost points in its own way: in one run the model skipped saving a batch, its reasoning said the batch was saved, and it cut it.
 
-**And it needs tools it cannot get wrong.** On a second machine (section 13) the cut the model typed broke in 5 of 30 runs, and those runs lost more than half their points. A command that makes the same cut by name never broke, and a search that counts only the task's data got every question right whenever the cut held. It took five runs per arm and seed to see this: one round alone had overstated the gap.
+**And it needs tools it cannot get wrong.** On a second machine (section 13) the cut the model typed broke in 5 of 30 runs, and those runs lost more than half their points. A command that makes the same cut by name never broke, and a search that counts only the task's data got every question right whenever the cut held. Given both, the model found every answer in all 15 runs and scored 84 of 90; what it lost, it lost in writing the answers down. It took five runs per arm and seed to see this: one round alone had overstated the gap.
 
 Two questions are open: how little it takes to get the model to look, and how to make what it finds short and clean.
 
