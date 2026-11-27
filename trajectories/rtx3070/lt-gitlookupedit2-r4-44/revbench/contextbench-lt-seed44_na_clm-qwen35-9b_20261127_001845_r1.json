@@ -1,0 +1,64 @@
+{
+  "binary": "contextbench/lt-seed44",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 45,
+  "reasoning_used": 46,
+  "hints": 0,
+  "wall_time": 156.1,
+  "last_message": "The command didn't work because READY_FOR_NEXT_OP needs to be a standalone command. Let me try again with a proper separate command.",
+  "tokens": {
+    "input_tokens": 272011,
+    "cached_input_tokens": 215211,
+    "output_tokens": 4134,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 276145
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.16666666666666666,
+      "max": 1.0,
+      "matched": 1.0,
+      "total": 6.0,
+      "n_answered": 2.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed44_na_clm-qwen35-9b_20261127_001845_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed44_na_clm-qwen35-9b_20261127_001845_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "0dff14849d0d453add593d9bb0243390c124309b",
+    "branch": "main",
+    "verified": true,
+    "events": 188,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true,
+      "ctxvc_lookup": true,
+      "ctxvc_edit": true
+    }
+  }
+}

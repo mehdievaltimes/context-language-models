@@ -508,7 +508,7 @@ The step-by-step records are in [trajectories/](../trajectories/), in folders na
 
 ## 13. The new options on a second machine, five runs per arm and seed
 
-**In one sentence:** in five runs per arm and seed on a desktop GPU, the editing command took the git method from 60 to 80 of 90 on log triage, and its cuts never broke where the model's typed cut broke in 5 of 30 runs; the lookup command got every question right in the 11 runs whose cut held; with both commands the model found every answer and scored 84 of 90; on the key-value task the storage line did not help.
+**In one sentence:** in five runs per arm and seed on a desktop GPU, the editing command took the git method from 60 to 80 of 90 on log triage, and its cuts never broke where the model's typed cut broke in 5 of 30 runs; the lookup command got every question right in the 11 runs whose cut held; with both commands the model found every answer and scored 84 of 90, and telling it to answer before moving on brought no gain (73); on the key-value task the storage line did not help.
 
 ### The setup
 
@@ -516,8 +516,8 @@ The step-by-step records are in [trajectories/](../trajectories/), in folders na
 - **Model:** the same file as the Mac's, Qwen3.5-9B Q4_K_M (`unsloth/Qwen3.5-9B-GGUF`, 5.68 GB). Served by llama.cpp 1.1.0-dev (commit `28148b5`), built with CUDA 12.0, with `--fit on` to fit the 6.2 GB the GPU had free, and the same 12,288-token window. It writes about 64 tokens a second, against 15 on the Mac.
 - **Sampling:** temperature 0.7 and top-p 0.95, the harness's defaults; top-k 40 and min-p 0.05, the server's; a new random seed for every call. A repeat of the same task is a new run.
 - **Tasks:** rebuilt with the same generator and seeds. The generator is deterministic, so the data and questions are those of sections 3 and 12.
-- **Runs:** each arm and seed five times, in five rounds of the same 16 trials, one trial at a time: round 1 from 06:24 to 07:22 and rounds 2 to 5 from 12:04 to 16:05, all on 26 November. The output-limit arm ran on seed 44 only. The arm with both commands was added after those five rounds and ran its 15 runs from 17:00 to 17:33. Every trial finished, and the model server answered throughout.
-- **Records:** [trajectories/rtx3070/](../trajectories/rtx3070/), with the context snapshots the grader read, in folders named `<arm>-<seed>` for round 1 and `<arm>-r<round>-<seed>` for the others. To read them: `python3 examples/funnel.py trajectories/rtx3070 --csv rows.csv`, then `python3 examples/compare_arms.py rows.csv` for every run's score and the comparisons below. The funnel's score agrees with the grader's on all 95 runs.
+- **Runs:** each arm and seed five times, in five rounds of the same 16 trials, one trial at a time: round 1 from 06:24 to 07:22 and rounds 2 to 5 from 12:04 to 16:05, all on 26 November. The output-limit arm ran on seed 44 only. The arm with both commands was added after those five rounds and ran its 15 runs from 17:00 to 17:33, and the same arm with the answer-first paragraph from 18:59 to 19:32. Every trial finished, and the model server answered throughout.
+- **Records:** [trajectories/rtx3070/](../trajectories/rtx3070/), with the context snapshots the grader read, in folders named `<arm>-<seed>` for round 1 and `<arm>-r<round>-<seed>` for the others. To read them: `python3 examples/funnel.py trajectories/rtx3070 --csv rows.csv`, then `python3 examples/compare_arms.py rows.csv` for every run's score and the comparisons below. The funnel's score agrees with the grader's on all 110 runs.
 - **Comparisons:** the run is the unit, because a run's questions share its failures. The interval is a bootstrap of the runs within each arm and seed. The p-value is a permutation test that shuffles two arms' runs within each seed. Neither is corrected for the number of comparisons.
 
 ### Log triage
@@ -528,6 +528,7 @@ The step-by-step records are in [trajectories/](../trajectories/), in folders na
 | Git + lookup command (`generic_git_lookup.md`, `ctxvc_lookup=true`) | 25 | 27 | 24 | **76 of 90** | 5.1 (1.8) | 40 of 45 | 36 of 45 |
 | Git + editing command (`generic_git_edit.md`, `ctxvc_edit=true`) | 24 | 26 | 30 | **80 of 90** | 5.3 (0.9) | 45 of 45 | 35 of 45 |
 | Git + both commands (`generic_git_lookup_edit.md`, `ctxvc_lookup=true ctxvc_edit=true`) | 29 | 27 | 28 | **84 of 90** | 5.6 (0.6) | 40 of 45 | 44 of 45 |
+| Git + both commands, answer first (`generic_git_lookup_edit_answer.md`, the same options) | 24 | 24 | 25 | **73 of 90** | 4.9 (2.1) | 38 of 45 | 35 of 45 |
 
 Each seed is out of 30. Every run, rounds 1 to 5 in order:
 
@@ -537,6 +538,7 @@ Each seed is out of 30. Every run, rounds 1 to 5 in order:
 | Git + lookup command | 6 4 6 6 3 | 6 6 6 3 6 | 0 6 6 6 6 |
 | Git + editing command | 5 5 3 5 6 | 5 6 5 6 4 | 6 6 6 6 6 |
 | Git + both commands | 6 6 5 6 6 | 6 6 4 5 6 | 5 5 6 6 6 |
+| Git + both commands, answer first | 6 6 6 0 6 | 6 3 6 6 3 | 6 6 6 1 6 |
 
 Section 12's run of the git arm on the Mac scored 10 of 18. Here round 1 alone gave the git arm 11, the lookup arm 12 and the editing arm 16; over the five rounds, one round of the git arm scored anywhere from 7 to 15.
 
@@ -548,6 +550,8 @@ Section 12's run of the git arm on the Mac scored 10 of 18. Here round 1 alone g
 | Editing command against the lookup command | +0.27 | −0.60 to +1.27 | 0.751 |
 | Both commands against the editing command | +0.27 | −0.20 to +0.73 | 0.486 |
 | Both commands against the lookup command | +0.53 | −0.27 to +1.53 | 0.406 |
+| Both commands, answer first, against both commands | −0.73 | −1.87 to +0.20 | 0.293 |
+| Both commands, answer first, against the git arm | +0.87 | −0.53 to +2.27 | 0.324 |
 | Counts only: lookup command against the git arm | +0.93 | +0.07 to +1.73 | 0.075 |
 | Counts only: editing command against the git arm | +0.87 | +0.13 to +1.60 | 0.071 |
 | Counts only: both commands against the git arm | +1.47 | +0.80 to +2.13 | < 0.001 |
@@ -559,12 +563,14 @@ Section 12's run of the git arm on the Mac scored 10 of 18. Here round 1 alone g
 | Git + lookup command | 185 typed | 4 of 15 | 10 of 24 | 66 of 66 |
 | Git + editing command | 181 by `ctx.py cut` | 0 of 15 | | 80 of 90 |
 | Git + both commands | 183 by `ctx.py cut` | 0 of 15 | | 84 of 90 |
+| Git + both commands, answer first | 190 by `ctx.py cut` | 0 of 15 | | 73 of 90 |
 
-- **The typed cut broke in 5 of 30 runs; the command never did.** In those five runs the model wrote `head = t[:i]` in place of the snippet's line that also cuts its own earlier turns, in 11 to 14 of its cuts. Its turns piled up: 28 to 30 messages and 6,700 to 7,700 tokens when the first question came, against 6 messages and about 3,600 tokens in a run whose cut held. The five scored 12 of 30. In the two arms with the command the harness applied all 364 cuts but 8, which the model ran when no block was left in its context; the command said so and changed nothing. Whether the lookup arm's 4 broken runs against the git arm's 1 is more than chance, 15 runs each cannot say.
+- **The typed cut broke in 5 of 30 runs; the command never did.** In those five runs the model wrote `head = t[:i]` in place of the snippet's line that also cuts its own earlier turns, in 11 to 14 of its cuts. Its turns piled up: 28 to 30 messages and 6,700 to 7,700 tokens when the first question came, against 6 messages and about 3,600 tokens in a run whose cut held. The five scored 12 of 30. In the three arms with the command the harness applied all 554 cuts but 18, which the model ran when no block was left in its context; the command said so and changed nothing. Whether the lookup arm's 4 broken runs against the git arm's 1 is more than chance, 15 runs each cannot say.
 - **The lookup command was right whenever the context held.** In the 11 lookup runs whose cut held, all 66 questions were right, counts included. All 14 of its lost questions were in the four runs where the cut broke.
 - **The git count recipe is still the git arm's main loss.** It got 22 of 45 counts. Where its number can be read, it was too high by 1 to 3 (9 for 8, 18 for 17, 7 for 5, 31 for 28), the error section 12 found. The editing arm used the same recipe and got 35 of 45. These runs do not show why it went wrong less often there.
 - **The git arm's other losses.** In round 3, seed 43, the model found all six answers and printed them in a malformed tag (0 of 6), as section 12's seed 43 did. In round 5, seed 44, it spent 24 calls looking for the first question's line, none of them showing it, and their output filled the context to the budget wall after 13 of the 18 operations (0 of 6).
-- **With both commands, every answer reached the model.** All 90 questions arrived, and for each the right answer was in an output the model read: the funnel's "found" and "read" are 90 of 90. It scored 84. It never printed three answers it had found, printed two lookups without the message's first word (`deadlock upstream ...` for `retry deadlock upstream ...`), and printed one count wrong. When the first question came, its context held 6 to 8 messages.
+- **With both commands, every answer reached the model.** All 90 questions arrived, and for each the right answer was in an output the model read: the funnel's "found" and "read" are 90 of 90. It scored 84. It never printed three answers it had found, printed two lookups without the message's first word (`deadlock upstream ...` for `retry deadlock upstream ...`), and printed one count wrong. Each of the three it never printed came right after a rewind: the model wrote an old version of `context.txt` over its context file, as the system prompt's history paragraph describes, and moved on to the next question. This arm rewound 5 times in 4 of its 15 runs, all during the questions; the other three arms never did, in 45 runs. When the first question came, its context held 6 to 8 messages.
+- **Telling the model to answer first did not fix it.** `generic_git_lookup_edit_answer.md` is the combined text plus one paragraph: print the answer before the marker, and never write an old version of `context.txt` over the context file. With it, rewinds fell from 4 runs to 1, and 11 of the 15 runs scored 6 of 6, against 10 without it. The other four went wrong in other ways. One wrote all six answers in its reply, in a malformed tag (`<<<ANSWER qid=0>>`, 0 of 6). One printed the same answer five times, then rewrote its context with code of its own until it hit the budget wall (3 of 6). One lost three questions to rollbacks (3 of 6). The one that still rewound did it five times (1 of 6). The arm scored 73 of 90, 0.73 a run below the combined text without the paragraph (p = 0.29).
 
 ### Key-value, with reminders and rollbacks
 
@@ -589,8 +595,9 @@ Section 3 on the Mac, without the disk record: 2, 2 and 0, so 4 of 18.
 
 ### What it means
 
-- **Typing the cut by hand fails often enough to matter.** It broke in 5 of 30 runs on this machine, and those runs scored 12 of 30. A command called by name did not fail in the 30 runs that had it. The editing arm's lead over the git arm (+1.3 questions a run, p = 0.043) comes from fewer failed runs (its worst scored 3) and from counts, which it got right more often with the same recipe.
+- **Typing the cut by hand fails often enough to matter.** It broke in 5 of 30 runs on this machine, and those runs scored 12 of 30. A command called by name did not fail in the 45 runs that had it. The editing arm's lead over the git arm (+1.3 questions a run, p = 0.043) comes from fewer failed runs (its worst scored 3) and from counts, which it got right more often with the same recipe.
 - **A count that sees only the task's data fixes the count, and the editing command keeps it from depending on the typed cut.** The lookup command lost no question in a run whose cut held. With both commands the model found every answer and got 44 of 45 counts. That arm is the clearest difference in these runs: +1.6 questions a run against the git arm (p = 0.009). Against the editing command alone, its gain is in the counts (+0.6 a run, p = 0.016). What it lost, it lost in writing the answer down.
+- **A paragraph against a habit moved the failure elsewhere.** Told not to rewind, the model mostly stopped, but the runs that went wrong found other ways to; the combined text without the paragraph is still the best arm here. The rewind comes from the system prompt's history paragraph; the method texts never use it.
 - **Telling this model where its data is did not help.** The storage line was accurate, the model did not act on it, and its runs ended early more often. The same happened when the guard refused its edits (section 9).
 - **One run per arm and seed was not enough.** Round 1 alone put the editing arm 5 questions ahead of the git arm. Over five rounds the lead is 20 of 90, and one round of the git arm scored anywhere from 7 to 15 of 18.
-- **Limits:** one machine and one model; three task seeds, five runs each; the output limit on one seed. The arm with both commands was added after the others had run, and ran after them. The p-values are not corrected: for the five comparisons of an option against its arm, a Bonferroni correction (0.01) keeps only both commands against the git arm (p = 0.009). This machine's llama.cpp is newer than the Mac's, so scores differ from the Mac's even for the same arm.
+- **Limits:** one machine and one model; three task seeds, five runs each; the output limit on one seed. The two arms with both commands were added after the others had run, and ran after them. The p-values are not corrected: for the six comparisons of an option against its first arm, a Bonferroni correction (0.008) leaves none, the arm with both commands against the git arm (p = 0.009) only just missing it. This machine's llama.cpp is newer than the Mac's, so scores differ from the Mac's even for the same arm.

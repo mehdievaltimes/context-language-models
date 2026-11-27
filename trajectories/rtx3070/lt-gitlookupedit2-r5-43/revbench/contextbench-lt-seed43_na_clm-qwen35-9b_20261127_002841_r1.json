@@ -1,0 +1,64 @@
+{
+  "binary": "contextbench/lt-seed43",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 55,
+  "reasoning_used": 55,
+  "hints": 0,
+  "wall_time": 201.6,
+  "last_message": "The context is near its limit. I need to compact it further and then check what queries have been answered. Let me first compact the context, then check the current state of the context to see what queries have been answered.",
+  "tokens": {
+    "input_tokens": 391258,
+    "cached_input_tokens": 314377,
+    "output_tokens": 5619,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 396877
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.5,
+      "max": 1.0,
+      "matched": 3.0,
+      "total": 6.0,
+      "n_answered": 4.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed43_na_clm-qwen35-9b_20261127_002841_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed43_na_clm-qwen35-9b_20261127_002841_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "d88aee29e2ff547a4132c8a82fd65a35f63e1677",
+    "branch": "main",
+    "verified": true,
+    "events": 232,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true,
+      "ctxvc_lookup": true,
+      "ctxvc_edit": true
+    }
+  }
+}

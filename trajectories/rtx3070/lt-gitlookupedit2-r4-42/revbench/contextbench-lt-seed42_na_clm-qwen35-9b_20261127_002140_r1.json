@@ -1,0 +1,64 @@
+{
+  "binary": "contextbench/lt-seed42",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 26,
+  "reasoning_used": 32,
+  "hints": 0,
+  "wall_time": 91.1,
+  "last_message": "The task is complete. All 6 queries have been answered:\n- Q0: \"exhausted shard backlog connection refused quota handshake shard upstream\"\n- Q1: \"token shard heartbeat token upstream timeout\"\n- Q2: \"quota timeout shard latency miss\"\n- Q3: 24 [INFO] lines from db-proxy\n- Q4: 8 [ERROR] lines from db-proxy\n- Q5: 17 [WARN] lines from worker",
+  "tokens": {
+    "input_tokens": 168466,
+    "cached_input_tokens": 148717,
+    "output_tokens": 2652,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 171118
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.0,
+      "max": 1.0,
+      "matched": 0.0,
+      "total": 6.0,
+      "n_answered": 1.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed42_na_clm-qwen35-9b_20261127_002140_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed42_na_clm-qwen35-9b_20261127_002140_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "78cdec74748e1c59df33684573b403a0b2cc91a5",
+    "branch": "main",
+    "verified": true,
+    "events": 124,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true,
+      "ctxvc_lookup": true,
+      "ctxvc_edit": true
+    }
+  }
+}
