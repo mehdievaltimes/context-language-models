@@ -51,6 +51,7 @@ from harbor.models.agent.context import AgentContext
 from ..agent_trajectory_format.harness_export import export_ctx_trajectory, response_metrics
 from ..agent_trajectory_format.models import Agent as CtxAgent
 from ..flops_metrics import resolve_n_body
+from ..flops_metrics.snapshot_flops import call_usage, write_run_flops
 from ..utils import tokens as tk
 from ..utils import pricing
 from ..utils.budget import BudgetController
@@ -729,6 +730,10 @@ class ClmAgent(BaseAgent):
                 # tiktoken, and the served model's tokenizer can count noticeably more.
                 self._budget.calibrate(response, messages)
                 self._accumulate_usage(response, usage_totals)
+                # The server's token counts for this call go into the snapshot of what
+                # was sent, so the run's FLOPs can be computed from its log directory
+                # alone (flops_metrics.snapshot_flops).
+                tk.annotate(self.logs_dir, self._snap_step - 1, {"usage": call_usage(response)})
                 turn_metrics = response_metrics(response)
                 self.cost += pricing.completion_cost_usd(response, model)
 
@@ -864,6 +869,15 @@ class ClmAgent(BaseAgent):
                 )
                 + "\n"
             )
+            # Token and FLOPs accounting of the whole run, in flops.json. Written for
+            # every run; the FLOPs fields need a model size (flops_model_key or
+            # flops_n_body) and are null without one.
+            try:
+                write_run_flops(self.logs_dir, model_key=self.flops_model_key,
+                                n_body=self.flops_n_body)
+            except Exception as exc:  # accounting must never crash a run
+                logger.warning("FLOPs summary failed: %s: %s", type(exc).__name__, exc)
+
             context.cost_usd = self.cost
             context.n_input_tokens = usage_totals["prompt_tokens"]
             context.n_output_tokens = usage_totals["completion_tokens"]

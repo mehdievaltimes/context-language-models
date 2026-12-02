@@ -62,9 +62,10 @@ excluded).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Hashable, Iterable
+from typing import TYPE_CHECKING, Any, Hashable, Iterable
 
-from ..agent_trajectory_format.models import Trajectory, segment_context_before
+if TYPE_CHECKING:  # the trajectory models need pydantic; the accounting itself does not
+    from ..agent_trajectory_format.models import Trajectory
 
 # Non-embedding transformer body params (attention + MLP projections), text-only.
 N_BODY_PARAMS: dict[str, float] = {"9b": 6.9196e9, "27b": 24.3532e9}
@@ -406,6 +407,8 @@ def _prefill_from_text(steps: list[tuple[Any, int, Any]], count_text: Any, sourc
     """Fallback: message-level prefix matching over the reconstructed per-turn
     context, counting tokens with ``count_text`` (the model's tokenizer when
     resolvable, else tiktoken). Used only when no server token info is present."""
+    from ..agent_trajectory_format.models import segment_context_before
+
     turns = [_units_from_messages(segment_context_before(seg, k), count_text) for seg, k, _ in steps]
     pf = accumulate_prefill(turns)
     return {

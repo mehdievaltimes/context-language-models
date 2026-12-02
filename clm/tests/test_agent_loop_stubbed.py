@@ -521,6 +521,23 @@ class CtxToolTests(StubbedLoopCase):
                 self.assertTrue((root / "live_ctx" / "bin" / "ctx").is_file())
 
 
+class FlopsRecordTests(StubbedLoopCase):
+    def test_every_run_leaves_a_flops_record(self):
+        script = ["echo one", "echo two", "echo three"]
+        agent, root = self.run_script(script, flops_model_key="9b")
+        flops = self.logged(root, "flops.json")
+        self.assertEqual(flops["n_llm_calls"], len(agent.sent))
+        self.assertGreater(flops["cache_aware_flops"], 0)
+        # Nothing was edited, so each call only prefills what was appended.
+        self.assertLess(flops["cache_aware_prefill_tokens"], flops["naive_prefill_tokens"])
+        self.assertEqual(flops["n_reprefill_turns"], 0)
+        # Without a model size the token counts are still there.
+        agent, root = self.run_script(script)
+        flops = self.logged(root, "flops.json")
+        self.assertIsNone(flops["cache_aware_flops"])
+        self.assertGreater(flops["naive_prefill_tokens"], 0)
+
+
 class StubHygieneTests(unittest.TestCase):
     def test_the_stubs_leave_sys_modules_as_it_was(self):
         if real_packages_importable():

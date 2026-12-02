@@ -61,7 +61,7 @@ the adapter passes it so the default cannot silently apply:
 | `persistent_nudge_ratio` | none (off) | adaptive | no urgent reminders near the limit |
 | `finalize_nudge_turns` | 0 (off) | 3 | no final-turn notices |
 | `max_num_retry_on_limit` | 0 | 50 | no rollback-retry: over the limit, the model gets one final turn and the run ends at the budget wall |
-| `cost_metric` | usd | auto | no FLOPs accounting |
+| `cost_metric` | usd | auto | no FLOPs requirement at start-up; pass `flops_model_key` to get FLOPs in `flops.json` anyway |
 
 These are pinned at their `ClmAgent` defaults: `context_budget_reserve_tokens=2048`,
 `temperature=0.7`, `top_p=0.95`, `allow_edit_growth=fit`, `ctx_hint=default`,
@@ -70,6 +70,10 @@ and the task template (`terminal_agent_tasks`) are `ClmAgent`'s own.
 
 The paper's runs gave each trial 21600 s. That is the task's `[agent] timeout_sec`; pass
 `--agent-timeout-sec 21600` to `contextbench package` to match it.
+
+To record inference FLOPs for a local model, add its size key, for example
+`--agent-kwarg flops_model_key=9b`. Each trial then writes `agent/flops.json`; see
+"FLOPs of a run" in the `clm_harness` README.
 
 ## Method skill
 

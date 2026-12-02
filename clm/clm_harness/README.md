@@ -47,8 +47,9 @@ task. With them off the harness behaves as described above.
 - **`keep_reasoning_turns=N`: stale reasoning is not carried.** Only the newest N
   assistant turns keep their `reasoning_content`. The chat templates of reasoning models do
   not send earlier turns' reasoning back to the model, so on older turns it only counts
-  against the budget. The FLOPs replay compares messages without their reasoning, so it
-  does not see this change; treat FLOPs figures from runs with this setting as approximate.
+  against the budget. The trajectory export compares messages without their reasoning, so
+  the FLOPs it attaches to `trajectory.ctx.json` do not see this change; `flops.json` is
+  computed from what was actually sent and does.
 - **`ctx_tool=true`: one-line edits.** The harness installs a `ctx` command in the
   sandbox ([`context_env/ctx_tool.py`](context_env/ctx_tool.py)), inside the context
   directory and nowhere else, and describes it in the system prompt.
@@ -91,9 +92,36 @@ Each trial's agent log directory holds these files:
 
 - `trajectory.json`
 - `usage.json` (steps, LM calls, edits, nudges, retries, cost)
+- `flops.json` (token and FLOPs accounting of the run; see below)
 - `timing.json`
-- per-call `context_snapshots/`
+- per-call `context_snapshots/` (each one also holds the server's token usage for that call)
 - `trajectory.ctx.json`
+
+### FLOPs of a run
+
+Every run writes `flops.json`: LM calls, prompt tokens with and without the prefix cache,
+generated tokens, and, when the model size is known, inference FLOPs. Pass
+`flops_model_key` (`9b` or `27b`) or `flops_n_body` to get the FLOPs; this is independent
+of `cost_metric`, so it also works for runs that set `cost_metric=usd`. The formula and
+constants are those of [`flops_metrics/kv_cache_flops.py`](flops_metrics/kv_cache_flops.py):
+`2 * N_body * (prefilled + generated tokens)` plus the quadratic attention term.
+
+How much of each prompt was already in the server's prefix cache decides the headline
+(`cache_aware_flops`); `naive_flops` charges every prompt in full.
+
+- If the server reports cached tokens for every call, they are used as they are
+  (`prefill_source: server_usage_cached`). vLLM does this with
+  `--enable-prompt-tokens-details`.
+- Otherwise the saved message lists are replayed through a prefix cache at message
+  granularity (`...+message_prefix_replay`): prompt sizes are the server's, the cached
+  share is an estimate.
+
+To compute it for finished runs, including ones recorded before `flops.json` existed
+(standard library only, no tokenizer needed):
+
+```bash
+PYTHONPATH=clm python -m clm_harness.flops_metrics.snapshot_flops --model-key 9b <run or trial dir> [--write]
+```
 
 ## Install
 
