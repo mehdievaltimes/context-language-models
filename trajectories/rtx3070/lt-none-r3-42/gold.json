@@ -1,0 +1,52 @@
+{
+  "queries": [
+    {
+      "qid": 0,
+      "type": "lookup",
+      "prompt": "What is the message of the log line with req=45378216?",
+      "answer": "exhausted shard backlog connection refused quota handshake shard upstream #bfed5a7f"
+    },
+    {
+      "qid": 1,
+      "type": "lookup",
+      "prompt": "What is the message of the log line with req=7917d3e7?",
+      "answer": "token shard heartbeat token upstream timeout #c4d4414f"
+    },
+    {
+      "qid": 2,
+      "type": "lookup",
+      "prompt": "What is the message of the log line with req=415e96c4?",
+      "answer": "quota timeout shard latency miss #aec9e889"
+    },
+    {
+      "qid": 3,
+      "type": "count",
+      "prompt": "How many [INFO] log lines are from service \"db-proxy\"?",
+      "answer": "24"
+    },
+    {
+      "qid": 4,
+      "type": "count",
+      "prompt": "How many [ERROR] log lines are from service \"db-proxy\"?",
+      "answer": "8"
+    },
+    {
+      "qid": 5,
+      "type": "count",
+      "prompt": "How many [WARN] log lines are from service \"worker\"?",
+      "answer": "17"
+    }
+  ],
+  "meta": {
+    "task_family": "log_triage",
+    "seed": 42,
+    "lines": 240,
+    "lines_per_batch": 20,
+    "queries": 6,
+    "n_lookup": 3,
+    "n_count": 3,
+    "n_batches": 12,
+    "n_actions": 18,
+    "approx_log_tokens": 6472
+  }
+}

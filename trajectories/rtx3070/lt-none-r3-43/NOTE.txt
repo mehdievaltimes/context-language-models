@@ -1,0 +1,4 @@
+This trial ended when one of the model's commands ran past the harness's 120-second command limit:
+Harbor raised "Command timed out after 120 seconds" and the verifier never ran. result.json here is the
+same ContextBench grader (contextbench.harbor.reward, from the task's tests/_cb) run on the host over
+this folder's context_snapshots, as the verifier would have run it. It gives 0 of 6 (1 answer printed).

@@ -1,0 +1,62 @@
+{
+  "binary": "contextbench/lt-seed42",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b-disk",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 42,
+  "reasoning_used": 43,
+  "hints": 0,
+  "wall_time": 157.7,
+  "last_message": "The context is nearly full and this is the final turn. I need to find the log data to answer QUERY 2 about req=415e96c4. Let me search for the log data in the context snapshots or find where the log batches are stored.\n\nLooking at the context snapshot from turn-0000.json, I can see batch 0000 was delivered but I don't see the specific req=415e96c4 in that batch. I need to find all the log data.\n\nLet me search through the context snapshots to find where the log data is stored, or check if there's a file with the log data.",
+  "tokens": {
+    "input_tokens": 235681,
+    "cached_input_tokens": 160667,
+    "output_tokens": 4222,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 239903
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.16666666666666666,
+      "max": 1.0,
+      "matched": 1.0,
+      "total": 6.0,
+      "n_answered": 2.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed42_na_clm-qwen35-9b-disk_20261202_191247_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed42_na_clm-qwen35-9b-disk_20261202_191247_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "d8bf7df633014704aca326e3a5fd45516183c687",
+    "branch": "main",
+    "verified": true,
+    "events": 166,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_disk": true
+    }
+  }
+}
