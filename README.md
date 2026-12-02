@@ -110,7 +110,7 @@ end, and nothing has been run on an H200.
 ### 1. Set up (once)
 
 ```bash
-git clone <URL of this repository> && cd context-language-models
+git clone https://github.com/mehdievaltimes/context-language-models.git && cd context-language-models
 git checkout prototype/safer-context-roundtrip
 
 # the harness and Harbor 0.16.1
