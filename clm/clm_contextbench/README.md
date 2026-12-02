@@ -44,6 +44,9 @@ OPENAI_API_KEY=EMPTY harbor trials start -p cb_tasks/kv-store-R1000-seed42 -e do
 [`clm_harness`](../clm_harness/README.md#serving). The server's context window must hold
 `context_budget_tokens + max_tokens` (32768 + 8192).
 
+A step-by-step guide to running the released harness against this branch's, with the
+scripts in [`scripts/`](scripts/), is in the [repository README](../../README.md#reproducing-the-harness-comparison-on-contextbench).
+
 ## Settings of the paper's runs
 
 `ClmStream` starts from `PAPER_KWARGS`, the settings of the paper's CLM runs on ContextBench.

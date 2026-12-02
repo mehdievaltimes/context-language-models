@@ -104,6 +104,160 @@ harbor jobs start --repo RulinShao/ContextBench -d contextbench \
   -a clm_contextbench:ClmStream -m openai/<model> --agent-kwarg api_base=http://localhost:8000/v1
 ```
 
+## Reproducing the harness comparison on ContextBench
+
+This branch changes the CLM harness (see "Optional housekeeping" and "FLOPs of a run" in
+[`clm/clm_harness`](clm/clm_harness/)) and adds a second set of method texts
+([`clm/clm_contextbench/skills/ctx`](clm/clm_contextbench/skills/ctx/)). This guide runs
+the comparison behind those changes: the released harness against the modified one, on the
+same model and the same ContextBench tasks.
+
+It was last run on 2 December 2026 on one H100 with the versions named below. The two
+shell scripts used here are tidied copies of the ones used then: they have been dry-run,
+not run end to end, and nothing has been run on an H200.
+
+### What you need
+
+- Linux with one NVIDIA GPU that has about 45 GB free. One GPU is enough.
+- Docker that your user can run without `sudo` (`docker ps` works).
+- Python 3.12, `git`, `flock` and about 40 GB of disk (19 GB of it model weights).
+- Access to Hugging Face, PyPI, Docker Hub and GitHub.
+
+### 1. Set up (once)
+
+```bash
+git clone <URL of this repository> && cd context-language-models
+git checkout prototype/safer-context-roundtrip
+
+# the harness and Harbor 0.16.1
+python3.12 -m venv .venv && . .venv/bin/activate
+pip install -e .
+
+# ContextBench, at the version these runs used; its tasks/ folder holds all 256 tasks
+git clone https://github.com/RulinShao/ContextBench.git tools/ContextBench
+git -C tools/ContextBench checkout d91c442
+pip install -e "tools/ContextBench[tokenizer]"
+
+# the released harness, for the baseline arm
+git worktree add --detach tools/baseline-main 3c89408
+
+# the model server, in an environment of its own
+python3.12 -m venv tools/vllm-venv && tools/vllm-venv/bin/pip install vllm==0.34.0
+```
+
+`tools/` and `results/` are ignored by git.
+
+### 2. Serve the model
+
+In its own terminal (or `tmux`), on the GPU you choose:
+
+```bash
+VLLM=tools/vllm-venv/bin/vllm clm/clm_contextbench/scripts/serve_vllm.sh 0     # GPU 0, port 18000
+```
+
+The first start downloads Qwen3.5-9B (19 GB). The server is ready when this prints the
+model name:
+
+```bash
+curl -s http://127.0.0.1:18000/v1/models
+```
+
+The script reserves 30% of the card, which is 42 GB of an H200. vLLM's own default is 90%
+of the card whatever the model needs; do not use that on a machine other people share. See
+the top of [`serve_vllm.sh`](clm/clm_contextbench/scripts/serve_vllm.sh) for the settings.
+
+### 3. Check the pipeline on one small task
+
+With the environment from step 1 active (`. .venv/bin/activate`):
+
+```bash
+T=kv-store-R130-seed42
+clm/clm_contextbench/scripts/run_levels.sh baseline smoke-baseline $T
+clm/clm_contextbench/scripts/run_levels.sh ours smoke-ours $T
+python clm/clm_contextbench/scripts/compare.py baseline=results/smoke-baseline ours=results/smoke-ours
+```
+
+Each trial takes a minute or two and should score close to 1.0. If one says `FAILED`, its
+console output is in `results/<run>/_logs/<task>.log`.
+
+### 4. Run the comparison
+
+One seed is 32 tasks per arm. On one H100, 12 trials at a time, one arm of one seed took
+15 to 25 minutes, so the three seeds below are about two hours. Run it inside `tmux`.
+
+```bash
+for SEED in 42 43 44; do
+  TASKS=$(ls tools/ContextBench/tasks | grep -- "-seed$SEED\$")
+  clm/clm_contextbench/scripts/run_levels.sh baseline baseline-s$SEED $TASKS
+  clm/clm_contextbench/scripts/run_levels.sh ours     ours-s$SEED     $TASKS
+done
+```
+
+The command can be run again after an interruption: tasks that already have a result are
+skipped. Seeds 42 to 49 exist. See the top of
+[`run_levels.sh`](clm/clm_contextbench/scripts/run_levels.sh) for its settings; the one
+that matters is `JOBS` (trials at once, default 12).
+
+To learn where the difference comes from, two more arms on one seed:
+
+```bash
+TASKS=$(ls tools/ContextBench/tasks | grep -- '-seed42$')
+clm/clm_contextbench/scripts/run_levels.sh ours-paper-skill paper-skill-s42 $TASKS   # new harness, paper's method text
+clm/clm_contextbench/scripts/run_levels.sh ours-no-overflow no-overflow-s42 $TASKS   # no move-to-disk on overflow
+```
+
+### 5. Read the results
+
+```bash
+# FLOPs for the baseline runs (the modified harness writes them itself)
+PYTHONPATH=clm python -m clm_harness.flops_metrics.snapshot_flops --model-key 9b --write \
+  results/baseline-s42 results/baseline-s43 results/baseline-s44 > /dev/null
+
+python clm/clm_contextbench/scripts/compare.py \
+  baseline=results/baseline-s42,results/baseline-s43,results/baseline-s44 \
+  ours=results/ours-s42,results/ours-s43,results/ours-s44
+```
+
+The table gives the reward per level and per task family, how many trials ended at the
+context limit (`wN`), model calls, prompt tokens and FLOPs. Each trial's own files are in
+`results/<run>/<task>/`: the grade in `verifier/contextbench_result.json`, the token and
+FLOPs record in `agent/flops.json`, and every context that was sent in
+`agent/context_snapshots/`.
+
+To share a run, send the `results/` folder and the output of `git rev-parse HEAD`.
+
+### What we measured
+
+Qwen3.5-9B, seed 42, each task once, an earlier version of this branch. Treat it as a
+reference point for your own numbers, not as a result: it is one seed and no ablation.
+
+| | Released harness | Modified harness |
+|---|---|---|
+| Levels graded | 32 | 31 |
+| Mean reward | 0.650 | 0.970 |
+| Trials that ended at the context limit | 14 | 0 |
+| FLOPs per operation (cache-aware) | 85 × 10¹² | 54 × 10¹² |
+| FLOPs in total | 112 × 10¹⁵ | 118 × 10¹⁵ |
+
+### If something goes wrong
+
+- **`all predefined address pools have been fully subnetted`** in a trial's log: the
+  Docker daemon ran out of networks, because every trial needs one. Lower `JOBS`.
+- **A trial that failed to start is skipped on the next run**, because it left a
+  `result.json`. Delete its folder under `results/<run>/` and run the command again.
+- **Do not edit this checkout while a run is going.** Trials started later would use the
+  edited code.
+- **Every trial fails at once:** check that the server answers (`curl` above) and that
+  `MODEL` and `API_BASE` match it (`openai/qwen35-9b` and port 18000 by default).
+- **The server rejects a request as too long:** `MAX_MODEL_LEN` must be at least 65536.
+- **To stop:** press Ctrl-C in the terminal running `run_levels.sh`. Trials that were
+  running may leave containers behind; list them with
+  `docker ps --format '{{.Names}}' | grep -- '-seed[0-9]*__env'` and remove them with
+  `docker rm -f`.
+- **Exact FLOPs:** by default the share of each prompt served from the server's cache is
+  estimated. Starting the server with `VLLM_EXTRA=--enable-prompt-tokens-details` makes
+  it exact; that flag has not been tried with this vLLM version.
+
 ## Citation
 
 If you find our work helpful, we would appreciate it if you could cite our paper:
