@@ -18,8 +18,9 @@ context filling with material nobody needs in front of the model:
   limit, whole turns are taken out, oldest first, until it fits again. Text the model
   has not touched goes before text it has rewritten (which it chose to keep in that
   form), and within each the agent's own commands and their outputs go before user
-  messages. The newest turn always stays. The caller saves what is returned, so
-  nothing is lost.
+  messages. The turn in progress (from the newest command on) always stays, so a
+  message that has just arrived is still sent. The caller saves what is returned,
+  so nothing is lost.
 
 * **Stale reasoning** (:func:`drop_old_reasoning`). A reply's ``reasoning_content``
   is kept only on the newest few assistant turns. Chat templates of reasoning models
@@ -63,9 +64,10 @@ def drop_spent_edit_turns(
 
     ``edit_call_ids`` are the tool-call ids of the commands whose edit was applied,
     oldest first. A turn is removed only while it is still a call with exactly its
-    own result after it; one the model has since rewritten is ordinary text and is
-    left alone. The ids handled are removed from ``edit_call_ids``. Returns the
-    number of messages removed."""
+    own result after it, and only if neither message carries text the model put
+    there: a later edit can fold a summary into the result, or the text of a turn it
+    merged into the call, and that text is the model's to keep. The ids handled are
+    removed from ``edit_call_ids``. Returns the number of messages removed."""
     n_spent = len(edit_call_ids) - max(0, int(keep))
     if n_spent <= 0:
         return 0
@@ -81,6 +83,7 @@ def drop_spent_edit_turns(
             and len(calls) == 1
             and (calls[0] or {}).get("id") in spent
             and unit_len(messages, i) == 2
+            and not _is_curated(messages, i, 2)
         ):
             del messages[i:i + 2]
             removed += 2
@@ -105,10 +108,12 @@ def drop_old_reasoning(messages: list[dict[str, Any]], keep: int = 1, protect: i
 
 
 def _tail_start(messages: list[dict[str, Any]], protect: int) -> int:
-    """Index of the newest assistant message: it, its result and whatever arrived
-    after it are the turn in progress and are never paged out."""
+    """Index of the newest command the model ran. It, its output and whatever came
+    after it are the turn in progress and are never paged out: a message that arrived
+    after that command has not been acted on yet, even if the model has since replied
+    without running anything."""
     for i in range(len(messages) - 1, protect - 1, -1):
-        if messages[i].get("role") == "assistant":
+        if messages[i].get("role") == "assistant" and messages[i].get("tool_calls"):
             return i
     return protect
 
@@ -123,23 +128,29 @@ def page_out_oldest(
     protect: int,
     count: Callable[[list[dict[str, Any]]], int],
     target: int,
+    curated_target: int | None = None,
 ) -> list[dict[str, Any]]:
     """Take whole turns out of ``messages`` (in place) until ``count(messages)`` is at
     most ``target``, and return them in their original order.
 
     Four passes, each oldest first: the agent's own untouched turns (a command with
     its output, or an assistant message), untouched user messages, then the same two
-    kinds among the turns the model has rewritten. The protected prefix and the
-    newest turn (from the last assistant message on) always stay, so the result can
-    still be over ``target`` when those alone are."""
+    kinds among the turns the model has rewritten. Rewritten turns are taken only
+    down to ``curated_target`` (default ``target``): pass the limit itself there, so
+    that text the model chose to keep leaves only as far as fitting requires. If the
+    context is still too large, a fifth pass takes the model's replies that ran no
+    command from the turn in progress. The protected prefix, the newest command with
+    its output, and every message that arrived after it always stay, so the result
+    can still be over the target when those alone are."""
     taken: list[tuple[int, dict[str, Any]]] = []
     # Original position of each message still in the list, for the returned order.
     pos = list(range(len(messages)))
 
     for curated in (False, True):
+        goal = target if not curated or curated_target is None else curated_target
         for own_turns in (True, False):
             i = protect
-            while count(messages) > target:
+            while count(messages) > goal:
                 tail = _tail_start(messages, protect)
                 while i < tail:
                     n = unit_len(messages, i)
@@ -155,4 +166,19 @@ def page_out_oldest(
                 taken.extend(zip(pos[i:i + n], messages[i:i + n]))
                 del messages[i:i + n]
                 del pos[i:i + n]
+
+    # Last resort, inside the turn in progress: the model's own replies that ran no
+    # command, oldest first. Without this a streak of long replies could never be
+    # shortened and the run would end. Messages that arrived are never taken, and
+    # neither is the newest command with its output.
+    goal = target if curated_target is None else curated_target
+    i = _tail_start(messages, protect)
+    while count(messages) > goal and i < len(messages) - 1:
+        m = messages[i]
+        if m.get("role") == "assistant" and not m.get("tool_calls"):
+            taken.append((pos[i], m))
+            del messages[i]
+            del pos[i]
+            continue
+        i += 1
     return [m for _, m in sorted(taken, key=lambda t: t[0])]

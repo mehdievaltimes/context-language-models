@@ -17,7 +17,8 @@ a Python heredoc, with the parts that go wrong taken care of:
   message is never mistaken for the text it names;
 * nothing is written unless the whole command succeeds, and the file is replaced in
   one step, so a failed command cannot leave the context half edited;
-* ``offload`` appends, so reusing a file name never loses what was there.
+* ``offload`` appends, so reusing a file name never loses what was there (a command
+  that is sent again after a failure appends its block again).
 
     ctx offload FILE START END [NOTE]   move START..END into FILE, leave NOTE
     ctx cut START END [NOTE]            delete START..END, leave NOTE if given
@@ -48,7 +49,8 @@ USAGE = """usage:
   ctx offload FILE START END [NOTE]   move the text from START through END into FILE
                                       (appended), leaving NOTE or a pointer to FILE
   ctx cut START END [NOTE]            delete the text from START through END
-                                      (both: --all for every such block, not only the first)
+                                      (both: --all for every such block in the messages
+                                      you were sent, not only the first)
   ctx sub [-r] [--last|--all] OLD NEW replace OLD with NEW (-r: OLD is a regex)
   ctx find TEXT                       show which turns contain TEXT
   ctx turns                           list the turns with their sizes
@@ -69,6 +71,13 @@ def mirror_path() -> Path:
 
 def task_path() -> Path:
     return mirror_path().with_name("LIVE_CTX_TASK.txt")
+
+
+def read_exact(path: Path) -> str:
+    """The file as it is. No newline translation: a carriage return in a turn must
+    survive an edit of some other turn."""
+    with open(path, encoding="utf-8", errors="replace", newline="") as fh:
+        return fh.read()
 
 
 def fail(msg: str) -> "NoReturn":  # noqa: F821
@@ -130,7 +139,11 @@ def near_misses(text: str, turns: list, anchor: str) -> str:
 
 def locate(text: str, turns: list, start: str, end: str, mine: bool, every: bool = False):
     """``[(turn, i, j), ...]``: the first START that has END after it in the same turn,
-    or with ``every`` each such region (never overlapping), in file order."""
+    or with ``every`` each such region (never overlapping), in file order.
+
+    ``every`` stays within one kind of turn: every block in the messages the model
+    was sent, and command outputs only when no message holds one. An output that
+    quotes a block (a grep of a saved file, say) is then not moved along with it."""
     if not start:
         fail("START is empty")
     pool = searchable(turns, mine, text)
@@ -165,31 +178,16 @@ def locate(text: str, turns: list, start: str, end: str, mine: bool, every: bool
          "\nNothing was changed.")
 
 
-#: A message longer than this after an edit is pointed out: it is usually a block that
-#: was meant to be moved or deleted and was left behind.
-LARGE_CHARS = 4000
 #: ``ctx task`` prints at most this much, so it cannot pour the task text into the context.
 TASK_MAX_CHARS = 8000
 
 
 def write_back(path: Path, text: str) -> None:
+    """Replace the file in one step, so a failure cannot leave it half written."""
     fd, tmp = tempfile.mkstemp(prefix=".ctx_", dir=str(path.parent))
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
         fh.write(text)
     os.replace(tmp, path)
-    report_large(text)
-
-
-def report_large(text: str) -> None:
-    """Name up to two turns that are still large after an edit, with how they start."""
-    big = sorted(t for t in turns_of(text)
-                 if t[1] not in ("assistant", "tool") and t[3] - t[2] > LARGE_CHARS)
-    for n, role, a, b in big[:2]:
-        head = " / ".join(ln.strip() for ln in text[a:b].split("\n")[:2] if ln.strip())
-        print(f"ctx: note: turn {n} ({role}) is still large, ~{(b - a) // 4} tokens. "
-              f"It starts: {head[:150]}")
-    if len(big) > 2:
-        print(f"ctx: note: and {len(big) - 2} more large turn(s); see `ctx turns`")
 
 
 def pop_flags(args: list, names: tuple) -> set:
@@ -213,18 +211,23 @@ def cmd_region(verb: str, args: list) -> None:
         dest, start, end = None, args[0], args[1]
         note = args[2] if len(args) == 3 else ""
     path = mirror_path()
-    text = path.read_text(encoding="utf-8", errors="replace")
+    text = read_exact(path)
     turns = turns_of(text)
     regions = locate(text, turns, start, end, "--mine" in flags, "--all" in flags)
     moved = [text[i:j] for _, i, j in regions]
     if dest is not None:
+        # Saved before the context is changed, so the text exists somewhere at every
+        # moment. Always appended: if the harness discards this command's edit and the
+        # model sends it again, the block is stored twice, which is the safe way round
+        # (the tool cannot tell a retry from the same text arriving a second time).
         out = Path(dest)
         out.parent.mkdir(parents=True, exist_ok=True)
-        with out.open("a", encoding="utf-8") as fh:
+        with open(out, "a", encoding="utf-8", newline="") as fh:
             for region in moved:
                 fh.write(ESCAPED.sub(lambda m: m.group(1), region).rstrip("\n") + "\n")
     for _, i, j in reversed(regions):
         text = text[:i] + note + text[j:]
+    write_back(path, text)
     size = (f"{sum(r.count(chr(10)) + 1 for r in moved)} line(s), "
             f"{sum(len(r) for r in moved)} chars")
     where = ", ".join(dict.fromkeys(f"turn {t[0]} ({t[1]})" for t, _, _ in regions))
@@ -233,7 +236,6 @@ def cmd_region(verb: str, args: list) -> None:
         print(f"ctx: moved {blocks}{size} from {where} to {dest}")
     else:
         print(f"ctx: cut {blocks}{size} from {where}")
-    write_back(path, text)
 
 
 def cmd_sub(args: list) -> None:
@@ -245,7 +247,7 @@ def cmd_sub(args: list) -> None:
     if not old:
         fail("OLD is empty")
     path = mirror_path()
-    text = path.read_text(encoding="utf-8", errors="replace")
+    text = read_exact(path)
     turns = turns_of(text)
     pool = searchable(turns, "--mine" in flags, text)
     try:
@@ -288,7 +290,7 @@ def cmd_find(args: list) -> None:
     if len(args) != 1 or not args[0]:
         fail("find takes one argument, the TEXT to look for")
     needle = args[0]
-    text = mirror_path().read_text(encoding="utf-8", errors="replace")
+    text = read_exact(mirror_path())
     shown = 0
     total = 0
     for n, role, a, b in sorted(searchable(turns_of(text), "--mine" in flags, text)):
@@ -311,7 +313,7 @@ def cmd_find(args: list) -> None:
 
 
 def cmd_turns(args: list) -> None:
-    text = mirror_path().read_text(encoding="utf-8", errors="replace")
+    text = read_exact(mirror_path())
     rows = [(n, role, b - a, short(text[a:b], 60)) for n, role, a, b in turns_of(text)]
     total = sum(r[2] for r in rows)
     print(f"{len(rows)} turns, ~{total // 4} tokens after the task text")
@@ -331,7 +333,7 @@ def cmd_task(args: list) -> None:
     path = task_path()
     if not path.is_file():
         fail(f"no task text at {path}")
-    text = path.read_text(encoding="utf-8", errors="replace")
+    text = read_exact(path)
     i = text.find(start)
     if i == -1:
         fail(f"START not found in the task text: {start!r}")

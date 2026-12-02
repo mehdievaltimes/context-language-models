@@ -31,9 +31,14 @@ v=$(grep -rh -m1 '^SET K00084 = ' /tmp/ctx_offload /tmp/.live_ctx/archive | head
 
 Copy it exactly, both directories included, and change only the key. If it prints
 nothing, the value was not found and no answer was given; never print an empty ANSWER.
-Run `ctx find 'SET K00084 = '`: a batch that was never moved is still in your context,
-and the line it shows holds the value. Then print the ANSWER block with that value,
-followed by `&& echo READY_FOR_NEXT_OP`.
+A batch that was never moved is still in your context, so move it first, with the
+batch command on its own and no marker:
+
+```
+ctx offload --all /tmp/ctx_offload/kv.txt '<<<SET-BATCH' 'END>>>' '[on disk]'
+```
+
+Then send the GET command again.
 
 Never send `echo READY_FOR_NEXT_OP` on its own: every message, batch or GET, gets its
 command first, and the marker rides on the end of that command.

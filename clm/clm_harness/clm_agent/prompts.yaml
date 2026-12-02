@@ -80,10 +80,12 @@ ctx_tool_section: |
                                           statement above (it is not in the file, so this is
                                           how you bring a piece of it into your context)
   START is the first place that text occurs and END the first place after it in the same
-  turn; write `$` as END to take everything to the end of that turn. `ctx offload --all`
-  and `ctx cut --all` take every such block instead of only the first. Quote each
-  argument with single quotes. `ctx find` and `ctx turns` are the safe way to look at
-  the file.
+  turn; write `$` as END to take everything to the end of that turn. `ctx` looks in the
+  messages you were sent before it looks in the output of your commands. `ctx offload
+  --all` and `ctx cut --all` take every such block in those messages instead of only the
+  first. Quote each argument with single quotes. `ctx find` and `ctx turns` are the safe
+  way to look at the file. A command that ends in an error has all of its edits to the
+  file discarded, so after a failure send the whole command again.
 
 # Added when the agent runs with keep_edit_turns set.
 edit_turns_note: |

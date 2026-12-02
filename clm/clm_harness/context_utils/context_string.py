@@ -84,6 +84,13 @@ def unescape_headers(text: str) -> str:
     return _UNESCAPE_RE.sub(lambda m: m.group(1), text)
 
 
+def _lf(text: str) -> str:
+    """``text`` with every line ending as ``\\n``. A tool that rewrites the file in text
+    mode turns ``\\r\\n`` into ``\\n`` in turns it never meant to touch; compared this
+    way those turns still count as unchanged and keep their original bytes."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def content_text(content: Any) -> str | None:
     if isinstance(content, str):
         return content
@@ -234,7 +241,7 @@ def reconcile(
             if str(origs[n - 1].get("role", "user")).lower() == role:
                 k = n - 1
                 claimed.add(k)
-                same = escape_headers(rendered_text(origs[k])).strip() == body
+                same = _lf(escape_headers(rendered_text(origs[k]))).strip() == _lf(body)
                 if same:
                     unchanged.add(k)
         resolved.append((role, body, k, same))
@@ -315,8 +322,17 @@ def _normalize(
             prev = content_text(merged[-1][0].get("content"))
             cur = content_text(m.get("content"))
             if prev is not None and cur is not None:
-                # Text in front of a tool call joins that call's own turn.
-                joined = dict(m) if m.get("tool_calls") else {"role": m["role"]}
+                # The earlier turn goes in whole, reasoning included: it has no field
+                # of its own in the merged message, and text the model did not remove
+                # must not vanish. (It holds no tool call: the condition above.)
+                prev = rendered_text(merged[-1][0])
+                if m.get("tool_calls"):
+                    # Text in front of a tool call joins that call's own turn, which
+                    # keeps its own reasoning field.
+                    joined = dict(m)
+                else:
+                    joined = {"role": m["role"]}
+                    cur = rendered_text(m)
                 joined["content"] = (prev + "\n\n" + cur).strip()
                 if merged[-1][0].get(EDITED_KEY) or m.get(EDITED_KEY):
                     joined[EDITED_KEY] = True

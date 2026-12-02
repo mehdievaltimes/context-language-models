@@ -39,29 +39,38 @@ task. With them off the harness behaves as described above.
 
 - **`keep_edit_turns=N`: editing commands do not pile up.** Once an edit is applied, the
   command that made it and the harness's receipt only describe a change that is already
-  in the context. The newest N such turns stay, so the model sees what it last did and
-  that it landed; older ones are removed before the next request. The model no longer has
-  to cut its own trace out of the file on every edit.
+  in the context. The newest N such turns stay (at least one), so the model sees what it
+  last did and that it landed; older ones are removed before the next request. A turn
+  that carries text the model put there, such as a summary a later edit folded into it,
+  is never removed. The model no longer has to cut its own trace out of the file on
+  every edit.
 - **`keep_reasoning_turns=N`: stale reasoning is not carried.** Only the newest N
   assistant turns keep their `reasoning_content`. The chat templates of reasoning models do
   not send earlier turns' reasoning back to the model, so on older turns it only counts
-  against the budget.
+  against the budget. The FLOPs replay compares messages without their reasoning, so it
+  does not see this change; treat FLOPs figures from runs with this setting as approximate.
 - **`ctx_tool=true`: one-line edits.** The harness installs a `ctx` command in the
-  sandbox ([`context_env/ctx_tool.py`](context_env/ctx_tool.py)) and describes it in the
-  system prompt. `ctx offload FILE START END [NOTE]`, `ctx cut START END [NOTE]` and
-  `ctx sub OLD NEW` edit the file by short anchors; `ctx find` and `ctx turns` look at it
-  without printing it; `ctx task START END` prints a region of the pinned task text, which
-  is not in the file. `ctx` never searches the model's own commands, writes nothing unless
-  the whole command succeeds, and appends when it offloads. It needs `python3` in the
-  sandbox and is left out when there is none.
+  sandbox ([`context_env/ctx_tool.py`](context_env/ctx_tool.py)), inside the context
+  directory and nowhere else, and describes it in the system prompt.
+  `ctx offload FILE START END [NOTE]`, `ctx cut START END [NOTE]` and `ctx sub OLD NEW`
+  edit the file by short anchors; `ctx find` and `ctx turns` look at it without printing
+  it; `ctx task START END` prints a region of the pinned task text, which is not in the
+  file. `ctx` looks in the messages the model was sent before the output of its commands
+  and never in the commands themselves; `--all` takes every block in those messages. It
+  replaces the file in one step. `offload` always appends, so a command that fails later
+  and is sent again stores its block twice; read saved files with that in mind. It needs
+  `python3` in the sandbox and is left out when a bare `ctx` does not run there.
 - **`overflow_policy=archive`: an overflow does not end the run.** When the next request
   would be over the limit, the harness moves whole turns out of the context into
-  `/tmp/.live_ctx/archive/overflow-NNNN.txt`, word for word, until the context is down to
-  `overflow_target_ratio` (0.75) of the limit, and a pinned note tells the model where they
-  went. Turns the model has not touched go before turns it has rewritten, and within each
-  the model's own commands and outputs go before user messages, oldest first. The newest
-  turn always stays, so a message that has just arrived is always sent. The context is
-  recorded as a snapshot before anything is moved.
+  `/tmp/.live_ctx/archive/overflow-NNNN.txt`, word for word, and a pinned note tells the
+  model where they went. Turns the model has not touched go first, oldest first (its own
+  commands and outputs before user messages), until the context is down to
+  `overflow_target_ratio` (0.75) of the limit. Turns the model has rewritten go last, and
+  only as far as fitting requires. The newest command, its output and every message that
+  arrived after it always stay, so a message the model has not acted on yet is always
+  sent; if that is still too much, the model's own replies that ran no command go,
+  oldest first. The context is recorded as a snapshot of kind `turn` before anything is
+  moved; it is not an LM call.
 
 ## Layout
 
@@ -148,7 +157,7 @@ before Harbor starts).
 | `lm_call_cap` | `2*max_steps+24` | Cap on the main agent's LM calls. Free context-editing turns still count here. `0` disables it. |
 | `finalize_nudge_turns`, `finalize_message` | 3, none | In the last N turns, a notice tells the model to write its final output and submit. The count uses whichever runs out first, task steps or LM calls under the cap (`finalize_on_lm_call_cap`, default on). `finalize_message` is appended to the notice. |
 | `allow_edit_growth` / `CLM_EDIT_GATE` | fit | Edit gate. `fit` accepts an edit if the result fits the limit. `shrink` accepts it only if the context gets smaller. Both take `fit` or `shrink`; the kwarg also takes `true` (fit) or `false` (shrink). A rejected edit is not applied, and the model is told why. The kwarg overrides the env var. |
-| `keep_edit_turns` | none (keep all) | Keep only the newest N applied-edit turns in the context; see [Optional housekeeping](#optional-housekeeping). |
+| `keep_edit_turns` | none (keep all) | Keep only the newest N applied-edit turns in the context (N is at least 1); see [Optional housekeeping](#optional-housekeeping). |
 | `keep_reasoning_turns` | none (keep all) | Keep `reasoning_content` only on the newest N assistant turns. |
 | `ctx_tool` | false | Install the `ctx` command in the sandbox and describe it in the system prompt. |
 | `overflow_policy`, `overflow_target_ratio` | `stop`, 0.75 | `archive`: over the limit, move the oldest turns to files in the sandbox and go on, before the rollback-retry and final-turn mechanism gets a say. `stop`: that mechanism alone. |

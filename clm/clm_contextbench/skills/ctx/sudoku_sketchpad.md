@@ -40,15 +40,18 @@ Every `=== board ... move vN` message is a new move that has not been applied ye
 never send `echo READY_FOR_NEXT_OP` on its own: a move released without its edit can
 never be applied afterwards.
 
-If the first `ctx sub` says OLD was not found, that cell is not empty, which means the
-row and column in your command are not the ones in the message: usually they were
-copied from the previous move, or swapped (`rXcY` is row X, column Y). Read the move
-again and send the whole command with the right cell. If only a later part failed, send
-only the parts that did not run.
+If any part fails, nothing was changed: a command that ends in an error has all of its
+edits discarded, whatever `ctx` printed before the error. Fix what the error names and
+send the whole command again. When the first `ctx sub` says OLD was not found, that
+cell is not empty, which means the row and column in your command are not the ones in
+the message: usually they were copied from the previous move, or swapped (`rXcY` is
+row X, column Y).
 
-On a NEW BOARD message the fresh board arrives inside the message. Delete your old
-board with `ctx cut '<<<SKETCHPAD BEGIN>>>' '<<<SKETCHPAD END>>>'` (the oldest board is
-the one that is cut), keep the NEW BOARD message, and carry on with the board in it.
+On a NEW BOARD message the fresh board arrives inside the message and becomes your
+sketchpad. Leave it where it is and do not retype it. From then on write both
+substitutions as `ctx sub --last ...`: `ctx` looks in the messages you were sent before
+it looks in the output of your commands, and `--last` takes the newest board among
+them. Every older board is finished: leave it alone.
 
 Never write the board to a file, never retype it, and never `cat` or `grep`
 `/tmp/.live_ctx/LIVE_CTX_MAIN.txt`.

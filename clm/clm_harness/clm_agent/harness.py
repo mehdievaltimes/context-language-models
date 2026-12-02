@@ -382,7 +382,9 @@ class ClmAgent(BaseAgent):
                                        and keep_edit_turns.strip().lower() in ("", "none", "all")):
             self.keep_edit_turns: int | None = None
         else:
-            self.keep_edit_turns = max(0, int(keep_edit_turns))
+            # At least one: the newest editing turn is what shows the model that its
+            # edit landed, and what the trajectory export reads the reply from.
+            self.keep_edit_turns = max(1, int(keep_edit_turns))
         if keep_reasoning_turns is None or (
                 isinstance(keep_reasoning_turns, str)
                 and keep_reasoning_turns.strip().lower() in ("", "none", "all")):
@@ -428,6 +430,11 @@ class ClmAgent(BaseAgent):
     # each snapshot carrying a ``"kind"`` field, written to
     # ``<logs_dir>/context_snapshots/turn-<NNNN>.json``; a prefix-cache-aware
     # FLOPs replay can walk this stream directly.
+    #
+    # A snapshot of kind ``"turn"`` is not an LM call: it records the context just
+    # before an overflow page-out removes turns from it (see ``_page_out``). Only
+    # ``"agent"`` snapshots are charged calls; the trajectory export reads ``agent``
+    # and ``final`` and skips the rest.
     #
     # The untagged ``tk.record`` calls write to the same directory and filename
     # pattern from their own counter. ``_snap`` runs second and overwrites, so the
@@ -512,9 +519,16 @@ class ClmAgent(BaseAgent):
         # a number of its own, so the untagged per-iteration records move up with it.
         self._snap(messages, "turn")
         self._n_extra_snaps += 1
+        # Untouched turns go until the context is well under the limit, so one overflow
+        # clears the backlog. Turns the model rewrote go only as far as fitting needs
+        # (with room for one more reply): it chose to keep them.
+        target = int(limit * self.overflow_target_ratio)
+        # Never below `target` (the order of the passes depends on it), and with room
+        # for the notice below even at a small limit.
+        fit = max(target, limit - max(256, min(1024, limit // 20)))
         taken = housekeeping.page_out_oldest(
             messages, protect=self._protect, count=self._budget.count,
-            target=int(limit * self.overflow_target_ratio),
+            target=target, curated_target=fit,
         )
         if not taken:
             return
@@ -556,8 +570,9 @@ class ClmAgent(BaseAgent):
         return (
             f"[SYSTEM NOTICE: CONTEXT OVERFLOW] Your context went over its {limit}-token "
             f"limit ({before} tokens), so your {n_taken} oldest turn(s) were moved out of it "
-            f"and it is now ~{after} tokens. Your own commands and their outputs go first, "
-            f"then the oldest messages. {last} This has happened "
+            f"and it is now ~{after} tokens. Turns you never edited go first (your own "
+            f"commands and their outputs, then messages), and turns you rewrote go last. "
+            f"{last} This has happened "
             f"{self.n_overflow_pageouts} time(s), {self.n_turns_paged_out} turn(s) in all; "
             f"every one is kept word for word in {where}/overflow-*.txt, so search those "
             f"files (grep) for anything you need that is no longer in front of you. It "
@@ -823,7 +838,8 @@ class ClmAgent(BaseAgent):
                         "n_overflow_pageouts": self.n_overflow_pageouts,
                         "n_turns_paged_out": self.n_turns_paged_out,
                         "n_tokens_paged_out": self.n_tokens_paged_out,
-                        "ctx_tool": self.ctx_tool,
+                        "ctx_tool": self._ctx.ctx_tool,           # installed and usable
+                        "ctx_tool_requested": self.ctx_tool,
                         "calibrate_tokens": self.calibrate_tokens,
                         "tok_ratio": round(self._budget.tok_ratio, 4),
                         "ctx_hint": self.ctx_hint_used,

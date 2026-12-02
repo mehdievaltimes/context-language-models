@@ -41,6 +41,9 @@ n=$(cat /tmp/ctx_offload/log.txt /tmp/.live_ctx/archive/overflow-*.txt 2>/dev/nu
 
 Copy these commands exactly and change only what the query names. If a lookup prints
 nothing, the line was not found and no answer was given; never print an empty ANSWER.
+A batch that was never moved is still in your context, so move it first, with the
+batch command on its own and no marker (`ctx offload --all /tmp/ctx_offload/log.txt
+'<<<LOG-BATCH' 'END>>>' '[on disk]'`), then send the lookup again.
 
 Never send `echo READY_FOR_NEXT_OP` on its own: every message, batch or query, gets its
 command first, and the marker rides on the end of that command.

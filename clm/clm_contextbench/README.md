@@ -112,7 +112,8 @@ with:
 ```
 
 Every other setting stays at the paper's value, including the served-token calibration of
-the budget.
+the budget. The sudoku text's handling of a NEW BOARD message has not been run: the paper's
+sudoku levels use a single board.
 
 ## Outputs
 

@@ -144,5 +144,32 @@ class ContextEnvStepTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(for_model(messages), before[:5] + [_result("c2", "[removed]")])
 
 
+    async def test_carriage_returns_in_a_message_are_not_an_edit(self):
+        messages = self.prefix + [
+            _call("c1", "curl -sI example.org"), _result("c1", "HTTP/1.1 200 OK\r\nServer: x\r\n"),
+            {"role": "user", "content": "OPERATION"},
+        ]
+        before = deepcopy(messages)
+        ok = await self.step("echo the-answer-is-42", messages)
+        self.assertFalse(ok.ctx_changed)
+        self.assertEqual(ok.notes, "")
+        failed = await self.step("false", messages)
+        self.assertFalse(failed.ctx_changed)
+        self.assertNotIn("edit NOT applied", failed.notes)
+        self.assertEqual(messages, before)
+        self.assertEqual((self.env.n_ctx_syncs, self.env.n_ctx_failed), (0, 0))
+
+    async def test_an_edit_elsewhere_leaves_carriage_returns_alone(self):
+        messages = self.prefix + [
+            _call("c1", "curl -sI example.org"), _result("c1", "HTTP/1.1 200 OK\r\nServer: x\r\n"),
+            {"role": "user", "content": "OPERATION stale"},
+        ]
+        obs = await self.step(f"sed -i 's/ stale$//' {MIRROR}", messages)
+        self.assertTrue(obs.ctx_changed)
+        self.assertEqual(messages[3]["content"], "HTTP/1.1 200 OK\r\nServer: x\r\n")
+        self.assertNotIn("_clm_edited", messages[3])
+        self.assertEqual(messages[4]["content"], "OPERATION")
+
+
 if __name__ == "__main__":
     unittest.main()

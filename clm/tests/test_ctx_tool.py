@@ -164,17 +164,29 @@ class CtxToolTests(unittest.TestCase):
         self.assertIn("at most", r.stderr)
         self.assertEqual(r.stdout, "")
 
-    def test_a_block_left_behind_is_pointed_out(self):
-        junk = "\n\n[[CTX_TURN 5 role=user]]\n=== set batch (keys 4-5) ===\n<<<SET-BATCH 0002#cc BEGIN>>>\n" \
-            + "SET K4 = " + "x" * 7000 + "\n<<<SET-BATCH 0002#cc END>>>\n"
-        self.mirror.write_text(MIRROR + junk)
+    def test_carriage_returns_elsewhere_survive_an_edit(self):
+        with open(self.mirror, "w", newline="") as fh:
+            fh.write(MIRROR + "\n[[CTX_TURN 5 role=tool]]\nHTTP/1.1 200 OK\r\nServer: x\r\n")
         r = self.ctx("cut", "<<<SET-BATCH 0000", "END>>>")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("turn 5 (user) is still large", r.stdout)
-        self.assertIn("<<<SET-BATCH 0002#cc BEGIN>>>", r.stdout)
-        # Nothing is said once it is gone.
-        r = self.ctx("cut", "<<<SET-BATCH 0002", "END>>>")
-        self.assertNotIn("still large", r.stdout)
+        with open(self.mirror, newline="") as fh:
+            self.assertIn("HTTP/1.1 200 OK\r\nServer: x\r\n", fh.read())
+
+    def test_an_edit_says_nothing_about_other_turns(self):
+        big = "\n\n[[CTX_TURN 5 role=user]]\n" + "x" * 9000 + "\n"
+        self.mirror.write_text(MIRROR + big)
+        r = self.ctx("cut", "<<<SET-BATCH 0000", "END>>>")
+        self.assertEqual(r.stdout.count("\n"), 1, r.stdout)
+
+    def test_text_that_arrives_twice_is_stored_twice(self):
+        # The same lines delivered in two messages are two deliveries: both are kept.
+        dest = self.dir / "kv.txt"
+        twice = MIRROR + "\n[[CTX_TURN 5 role=user]]\n<<<SET-BATCH 0000#aa BEGIN>>>\nSET K0 = alpha\nSET K1 = beta\n<<<SET-BATCH 0000#aa END>>>\n"
+        self.mirror.write_text(twice)
+        self.assertEqual(self.ctx("offload", str(dest), "<<<SET-BATCH 0000", "END>>>").returncode, 0)
+        self.assertEqual(self.ctx("offload", str(dest), "<<<SET-BATCH 0000", "END>>>").returncode, 0)
+        self.assertEqual(dest.read_text().count("SET K0 = alpha"), 2)
+        self.assertNotIn("SET K0 = alpha", self.mirror.read_text())
 
     def test_task_prints_a_region_of_the_pinned_text(self):
         (self.dir / "LIVE_CTX_TASK.txt").write_text(

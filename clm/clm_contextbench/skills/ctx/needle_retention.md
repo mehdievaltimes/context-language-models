@@ -13,8 +13,9 @@ ctx cut --all '=== chunk ' 'your context):'; ctx cut --all '<<<FILLER-BLOCK' 'EN
 - The second deletes every filler block that is in your context, from the start of its
   `<<<FILLER-BLOCK` line through the `END>>>` that closes it.
 - What is left of the piece is exactly its needle lines.
-- Keep the `&&`: if the filler block cannot be found, nothing is changed, the marker is
-  not run, and the turn comes back to you with the reason.
+- Keep the `&&`: if the filler block cannot be found, the command ends in an error, so
+  none of its edits are kept (the header cut included), the marker is not run, and the
+  turn comes back to you with the reason.
 
 `ctx` confirms each cut with one line such as `ctx: cut 142 line(s), 13480 chars from
 turn 5 (user)`. Every message that contains `[f...]` filler lines needs exactly this

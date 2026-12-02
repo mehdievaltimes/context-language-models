@@ -47,6 +47,18 @@ _DEFAULT_OBS = {"head_chars": 5000, "tail_chars": 5000,
 TRIVIAL_EDIT_TOKENS = 32
 TRIVIAL_EDIT_FRACTION = 0.01
 
+def _write_exact(path: Path, text: str) -> None:
+    """Write ``text`` as it is. No newline translation: a ``\\r\\n`` in a tool output
+    must come back as ``\\r\\n``, or every later command looks like an edit of the file."""
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write(text)
+
+
+def _read_exact(path: Path) -> str:
+    with open(path, encoding="utf-8", errors="replace", newline="") as fh:
+        return fh.read()
+
+
 # Where the text an applied edit removed is kept, under the context directory.
 ARCHIVE_SUBDIR = "archive"
 
@@ -122,25 +134,20 @@ class ContextEnv:
             self.ctx_tool = await self.install_ctx_tool(environment)
 
     async def install_ctx_tool(self, environment: Any) -> bool:
-        """Put the ``ctx`` command on the sandbox's PATH. False (and nothing is
-        advertised to the model) when the sandbox has no python3 to run it."""
+        """Put the ``ctx`` command in ``<ctx_dir>/bin``; :meth:`wrap` puts that folder
+        on PATH for every command. Nothing outside the context directory is written.
+
+        Returns whether a bare ``ctx`` then runs through the same wrapper the model's
+        commands use. False (and nothing is advertised to the model) when it does
+        not, for example in a sandbox without python3."""
         p = self.paths
         tool = f"{p.ctx_dir}/{CTX_TOOL_SUBDIR}/ctx"
         try:
             await environment.exec(
                 command=f"mkdir -p {p.ctx_dir}/{CTX_TOOL_SUBDIR}", timeout_sec=10)
             await environment.upload_file(str(CTX_TOOL_SOURCE), tool)
-            cmd = (
-                f"command -v python3 >/dev/null && chmod +x {tool} && "
-                f"(ln -sf {tool} /usr/local/bin/ctx 2>/dev/null || true) && {tool} --help"
-            )
-            if self.persistent_bash:
-                # The persistent shell restores its environment from this file.
-                cmd += (
-                    f' && export PATH="{p.ctx_dir}/{CTX_TOOL_SUBDIR}:$PATH"'
-                    f" && export -p > {p.state_dir}/env"
-                )
-            result = await environment.exec(command=cmd, timeout_sec=20)
+            await environment.exec(command=f"chmod +x {tool}", timeout_sec=10)
+            result = await self.execute("ctx --help >/dev/null", environment)
             return getattr(result, "return_code", 1) == 0
         except Exception:  # noqa: BLE001 - the tool is a convenience, never a requirement
             return False
@@ -151,7 +158,7 @@ class ContextEnv:
         text = "\n\n".join(rendered_text(m) for m in prefix)
         staging = self.host_mirror.with_suffix(".task.txt")
         try:
-            staging.write_text(text, encoding="utf-8")
+            _write_exact(staging, text)
             await environment.upload_file(
                 str(staging), f"{self.paths.ctx_dir}/LIVE_CTX_TASK.txt")
         except Exception:  # noqa: BLE001 - a convenience, never a requirement
@@ -161,13 +168,20 @@ class ContextEnv:
 
     # ----------------------------------------------------------- command wrap
     def wrap(self, command: str) -> str:
-        """Run ``command`` in the persistent shell: restore cwd/env, run, save them."""
+        """Run ``command`` in the persistent shell: restore cwd/env, run, save them.
+        With the ``ctx`` command installed, its folder is put on PATH first (once)."""
+        path = ""
+        if self.ctx_tool:
+            folder = f"{self.paths.ctx_dir}/{CTX_TOOL_SUBDIR}"
+            path = (f'case ":$PATH:" in *":{folder}:"*) ;; '
+                    f'*) export PATH="{folder}:$PATH" ;; esac\n')
         if not self.persistent_bash:
-            return command
+            return path + command
         state_dir = self.paths.state_dir
         return (
             f'cd "$(cat {state_dir}/cwd)" 2>/dev/null || true\n'
             f". {state_dir}/env 2>/dev/null || true\n"
+            f"{path}"
             f"{command}\n"
             "_dr_ec=$?\n"
             f"pwd > {state_dir}/cwd\n"
@@ -182,14 +196,14 @@ class ContextEnv:
     async def write_mirror(self, environment: Any, messages: list[dict[str, Any]]) -> str:
         rendered = render_editable(messages, protect=self.protect)
         self.host_mirror.parent.mkdir(parents=True, exist_ok=True)
-        self.host_mirror.write_text(rendered, encoding="utf-8")
+        _write_exact(self.host_mirror, rendered)
         await environment.upload_file(str(self.host_mirror), self.paths.ctx_file)
         return rendered
 
     async def read_mirror(self, environment: Any) -> str | None:
         try:
             await environment.download_file(self.paths.ctx_file, str(self.host_mirror))
-            return self.host_mirror.read_text(encoding="utf-8", errors="replace")
+            return _read_exact(self.host_mirror)
         except Exception:  # noqa: BLE001
             return None
 
@@ -210,7 +224,7 @@ class ContextEnv:
         path = f"{self.paths.ctx_dir}/{ARCHIVE_SUBDIR}/{name}"
         staging = self.host_mirror.with_suffix(".removed.txt")
         try:
-            staging.write_text(text, encoding="utf-8")
+            _write_exact(staging, text)
             await environment.upload_file(str(staging), path)
         except Exception:  # noqa: BLE001
             return None

@@ -273,5 +273,48 @@ class RoundTripTests(unittest.TestCase):
         self.assertEqual(messages, self.protected + [joined, turns[3]])
 
 
+
+class LineEndingTests(unittest.TestCase):
+    def test_a_turn_whose_carriage_returns_were_stripped_is_still_unchanged(self):
+        protected = [{"role": "system", "content": "S"}, {"role": "user", "content": "T"}]
+        turns = [
+            {"role": "assistant", "content": "",
+             "tool_calls": [{"id": "c1", "type": "function",
+                             "function": {"name": "bash", "arguments": '{"command": "curl -sI x"}'}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": "HTTP/1.1 200 OK\r\nServer: x\r\nbody"},
+            {"role": "user", "content": "OPERATION stale"},
+        ]
+        rendered = render_editable(protected + turns, protect=2)
+        # What a text-mode `open(p).read()` / `write()` edit of another turn leaves behind.
+        edited = rendered.replace("\r\n", "\n").replace(" stale", "")
+        messages, unchanged = reconcile(edited, protected, turns)
+        self.assertEqual(unchanged, {0, 1})
+        self.assertEqual(messages[3], turns[1])                     # original bytes, still a tool result
+        self.assertEqual(messages[4]["content"], "OPERATION")
+
+
+class MergeKeepsTextTests(unittest.TestCase):
+    def test_reasoning_of_a_turn_merged_into_the_next_is_kept(self):
+        protected = [{"role": "system", "content": "S"}, {"role": "user", "content": "T"}]
+        turns = [
+            {"role": "assistant", "reasoning_content": "REASONING-KEEP-ME", "content": "plan: do X"},
+            {"role": "user", "content": "(No tool call in your last turn.)"},
+            {"role": "assistant", "reasoning_content": "R2", "content": "",
+             "tool_calls": [{"id": "c1", "type": "function",
+                             "function": {"name": "bash", "arguments": '{"command": "ls"}'}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": "out"},
+        ]
+        rendered = render_editable(protected + turns, protect=2)
+        start = rendered.index("[[CTX_TURN 2 role=user]]")
+        end = rendered.index("[[CTX_TURN 3 role=assistant]]")
+        messages, _ = reconcile(rendered[:start] + rendered[end:], protected, turns)
+        text = " ".join(str(m.get("content")) + str(m.get("reasoning_content")) for m in messages)
+        self.assertIn("REASONING-KEEP-ME", text)
+        self.assertIn("plan: do X", text)
+        # Still one call with its result right after it.
+        self.assertEqual(messages[-2]["tool_calls"][0]["id"], "c1")
+        self.assertEqual(messages[-1]["tool_call_id"], "c1")
+
+
 if __name__ == "__main__":
     unittest.main()

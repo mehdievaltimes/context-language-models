@@ -57,6 +57,20 @@ class SpentEditTurnTests(unittest.TestCase):
         self.assertEqual(len(msgs), 6)
         self.assertEqual(ids, ["c2"])
 
+    def test_a_turn_that_holds_the_models_text_is_kept(self):
+        # A later edit folded a summary into the old editing turn's result.
+        kept = dict(result(1, "[edit applied]\n\nSUMMARY: parser.py:142 drops quoted commas"),
+                    _clm_edited=True)
+        msgs = PREFIX + [call(1), kept, call(2), result(2)]
+        ids = ["c1", "c2"]
+        self.assertEqual(drop_spent_edit_turns(msgs, ids, keep=1, protect=2), 0)
+        self.assertIn("SUMMARY", msgs[3]["content"])
+        # The same when the text was merged into the call itself.
+        merged = dict(call(1), content="KEY-INSIGHT: answer is 42", _clm_edited=True)
+        msgs = PREFIX + [merged, result(1), call(2), result(2)]
+        self.assertEqual(drop_spent_edit_turns(msgs, ["c1", "c2"], keep=1, protect=2), 0)
+        self.assertEqual(len(msgs), 6)
+
     def test_nothing_happens_within_the_keep_window(self):
         msgs = PREFIX + [call(1), result(1)]
         ids = ["c1"]
@@ -122,6 +136,42 @@ class PageOutTests(unittest.TestCase):
         self.assertEqual([(m.get("content") or "")[:1] for m in msgs[2:]], ["", "B", "N", "", "o"])
         taken = page_out_oldest(msgs, protect=2, count=size, target=120)
         self.assertEqual([(m.get("content") or "")[:1] for m in taken], ["", "B"])
+
+    def test_a_message_the_model_has_not_acted_on_stays(self):
+        # The model answered the newest message with text and no command; the message
+        # is still waiting, so it must not leave although it is the only untouched one.
+        needles = dict(user("N" * 100), _clm_edited=True)
+        msgs = PREFIX + [call(1), result(1), needles, user("PENDING " + "P" * 300),
+                         {"role": "assistant", "content": "I will now cut the filler."},
+                         user("(No tool call in your last turn.)")]
+        taken = page_out_oldest(msgs, protect=2, count=size, target=50)
+        # Only the model's own reply can go; the waiting message and the notes stay.
+        self.assertEqual([m["role"] for m in taken], ["assistant"])
+        kept = " ".join(str(m.get("content")) for m in msgs)
+        self.assertIn("PENDING", kept)
+        self.assertIn("N" * 100, kept)
+
+    def test_a_streak_of_replies_without_a_command_can_be_shortened(self):
+        def reply(tag):
+            return {"role": "assistant", "content": tag + "r" * 200}
+        nudge = "(No tool call in your last turn.)"
+        msgs = PREFIX + [call(1), result(1), user("ARRIVED " + "A" * 50),
+                         reply("1"), user(nudge), reply("2"), user(nudge), reply("3"), user(nudge)]
+        taken = page_out_oldest(msgs, protect=2, count=size, target=420)
+        # Oldest replies first; the command, its output, the message that arrived and
+        # the nudges all stay.
+        self.assertEqual([m["content"][:1] for m in taken], ["1", "2"])
+        self.assertEqual([m.get("role") for m in msgs[2:]],
+                         ["assistant", "tool", "user", "user", "user", "assistant", "user"])
+        self.assertIn("ARRIVED", msgs[4]["content"])
+
+    def test_rewritten_turns_leave_only_as_far_as_fitting_needs(self):
+        notes = [dict(user(f"{i}" * 100), _clm_edited=True) for i in range(6)]
+        msgs = PREFIX + notes + [call(1), result(1), user("X" * 200)]
+        # 807 characters; "well under" would be 300, but fitting only needs 650.
+        taken = page_out_oldest(msgs, protect=2, count=size, target=300, curated_target=650)
+        self.assertEqual([m["content"][:1] for m in taken], ["0", "1"])
+        self.assertLessEqual(size(msgs), 650)
 
     def test_nothing_is_taken_when_it_already_fits(self):
         msgs = PREFIX + [user("A"), call(1), result(1)]
