@@ -94,7 +94,25 @@ already (`contextbench package --method-file ...`), the skill is not inserted tw
 
 Other values: `skill=none` runs without a skill; `skill=<name>` reads
 `<skills_dir>/<name>/<family>.md`; an absolute path names a skill directory directly.
-`skills_dir` defaults to ContextBench's `clm_exp/skills`. Only `skill=clm` is sha-checked.
+`skills_dir` defaults to this adapter's own [`skills/`](skills/) when it has that name, and
+otherwise to ContextBench's `clm_exp/skills`. Only `skill=clm` is sha-checked.
+
+### The `ctx` skill
+
+[`skills/ctx/`](skills/ctx/) is a second method text, written for the harness's optional
+housekeeping (see the `clm_harness` README). Each operation is one `ctx` command instead of
+a Python heredoc, and the model does not cut its own trace, because the harness does. It
+is not the paper's method and is not what the paper's numbers were measured with. Run it
+with:
+
+```bash
+--agent-kwarg skill=ctx --agent-kwarg ctx_tool=true \
+--agent-kwarg keep_edit_turns=1 --agent-kwarg keep_reasoning_turns=1 \
+--agent-kwarg overflow_policy=archive
+```
+
+Every other setting stays at the paper's value, including the served-token calibration of
+the budget.
 
 ## Outputs
 

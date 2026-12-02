@@ -110,12 +110,18 @@ def load_skill(family: str, skill: str = "clm", skills_dir: str | Path | None = 
                ) -> tuple[Path, str]:
     """The path and text of ``<skills_dir>/<skill>/<family>.md``.
 
-    ``skill`` is a method directory under ``skills_dir`` (default: ContextBench's
-    ``clm_exp/skills``) or an absolute path to one. ``"clm"`` is the paper's CLM text
-    and must match ``PAPER_SKILL_SHA16``.
+    ``skill`` is a method directory under ``skills_dir`` (default: this adapter's own
+    ``skills/`` when it has that method, else ContextBench's ``clm_exp/skills``) or an
+    absolute path to one. ``"clm"`` is the paper's CLM text and must match
+    ``PAPER_SKILL_SHA16``; ``"ctx"`` is the text written for the ``ctx`` command.
     """
-    path = Path(skill) if Path(skill).is_absolute() else \
-        Path(skills_dir or _default_skills_dir()) / skill
+    local = Path(__file__).resolve().parent / "skills" / skill
+    if Path(skill).is_absolute():
+        path = Path(skill)
+    elif skills_dir is None and local.is_dir():
+        path = local          # a method shipped with this adapter, e.g. "ctx"
+    else:
+        path = Path(skills_dir or _default_skills_dir()) / skill
     path = path / f"{family}.md"
     text = path.read_text(encoding="utf-8")
     if skill == "clm":
