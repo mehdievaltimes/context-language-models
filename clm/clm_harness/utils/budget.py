@@ -73,13 +73,15 @@ class BudgetController:
         max_num_retry_on_limit: int = 0,
         retry_edit_margin_tokens: int = 2048,
         protect_prefix: int = 2,
+        calibrate: bool = True,
     ) -> None:
         self.budget = int(budget_tokens or 0)
         self.reserve = int(reserve_tokens)
         # tiktoken -> served-tokenizer ratio, learned from real responses.
         self.tok_ratio = 1.0
-        # CLM_TOK_RATIO=0 disables calibration and pins the ratio at 1.0.
-        self._calibrate_enabled = os.environ.get("CLM_TOK_RATIO", "1") != "0"
+        # calibrate=False, or CLM_TOK_RATIO=0, disables calibration and pins the ratio
+        # at 1.0: the budget is then counted in o200k tokens, whatever the served model.
+        self._calibrate_enabled = bool(calibrate) and os.environ.get("CLM_TOK_RATIO", "1") != "0"
         self.strict_target = self.budget - self.reserve if self.budget else 0
         self.nudge_ratios = sorted(f for f in (nudge_ratios or []) if 0.0 < f < 1.0)
         # Retry-on-limit: instead of spending the one final turn and

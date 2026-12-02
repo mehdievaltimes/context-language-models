@@ -57,6 +57,46 @@ system_template: |
 
   {{finish_instructions}}
 
+# Added to the system prompt, before the finish instructions, when the agent runs with
+# ctx_tool=true and the sandbox can run the tool.
+ctx_tool_section: |
+  ## The `ctx` command
+
+  `ctx` makes those edits for you in one line. Prefer it to writing Python: it finds text
+  by short anchors you have already seen, it never looks inside your own commands (so
+  an anchor you quoted earlier is not mistaken for the text itself), and a `ctx` command
+  that fails changes nothing and exits non-zero, so chain what follows with `&&`.
+      ctx offload FILE START END [NOTE]   move the text from START through END out of your
+                                          context into FILE (appended to it); NOTE, or a
+                                          pointer to FILE, is left in its place
+      ctx cut START END [NOTE]            delete the text from START through END; NOTE, if
+                                          given, is left in its place
+      ctx sub OLD NEW                     replace OLD with NEW (`-r`: OLD is a regular
+                                          expression; `--last` or `--all` when OLD occurs
+                                          more than once)
+      ctx find TEXT                       which turns contain TEXT, one short line each
+      ctx turns                           your turns and how big each is
+      ctx task START END                  print the text from START through END of the task
+                                          statement above (it is not in the file, so this is
+                                          how you bring a piece of it into your context)
+  START is the first place that text occurs and END the first place after it in the same
+  turn; write `$` as END to take everything to the end of that turn. `ctx offload --all`
+  and `ctx cut --all` take every such block instead of only the first. Quote each
+  argument with single quotes. `ctx find` and `ctx turns` are the safe way to look at
+  the file.
+
+# Added when the agent runs with keep_edit_turns set.
+edit_turns_note: |
+  **Your editing commands clean up after themselves.** Once a newer edit has been applied,
+  the harness removes the older editing command and its result from your context, so
+  edits never pile up and you do not need to delete your own editing turns.
+
+# Added when the agent runs with overflow_policy=archive.
+overflow_note: |
+  **If your context goes over its budget anyway,** the harness moves your oldest turns
+  out of it into files under `/tmp/.live_ctx/archive/` (`overflow-*.txt`), word for word,
+  and tells you. They are no longer in front of you, but you can `grep` those files.
+
 # instance_template comes from clm_harness.task_templates (default: terminal_agent_tasks),
 # selected via the `task_template` agent kwarg.
 

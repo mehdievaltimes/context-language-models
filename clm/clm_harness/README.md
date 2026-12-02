@@ -16,21 +16,60 @@ model one `bash` tool and lets it manage its own context by editing a file.
      model to condense (`max_num_retry_on_limit`).
 3. **Command.** The model runs one bash command. To compact, it edits the mirror with
    ordinary tools such as `sed`, `python3` or `cat >`.
-4. **Read back.** If the file changed, the harness parses it back into a valid message list.
-   The system prompt and the task stay pinned. The edit gate decides whether to accept the
-   edit, and the model gets a one-line receipt. A turn that only edits the mirror and prints
-   nothing does not count as a task step.
+4. **Read back.** If the file changed and the command exited 0, the harness parses it back
+   into a valid message list. The system prompt and the task stay pinned. The edit gate
+   decides whether to accept the edit, and the model gets a one-line receipt. A turn that
+   only edits the mirror and prints nothing does not count as a task step.
+   - Turns the model did not touch come back as the messages they were, tool calls
+     included. An edited tool result stays a tool result while its call is untouched.
+   - A line of turn text that looks like a `[[CTX_TURN …]]` header is written with a
+     leading backslash, so text inside a turn cannot start a new one.
+   - A command that exits non-zero leaves the context as it was, whatever it did to the
+     file.
+   - The text an applied edit removed is saved under `/tmp/.live_ctx/archive/` in the
+     sandbox, and the receipt names the file.
 5. **Finish.** Near the step or LM-call limit, the model is told to write its final
    output. The run ends on the submit command (`finish_policy: submit`), at the limits, or
    when the context is still over budget after the final turn.
+
+### Optional housekeeping
+
+Four settings, all off by default, take work off the model that is the same in every
+task. With them off the harness behaves as described above.
+
+- **`keep_edit_turns=N`: editing commands do not pile up.** Once an edit is applied, the
+  command that made it and the harness's receipt only describe a change that is already
+  in the context. The newest N such turns stay, so the model sees what it last did and
+  that it landed; older ones are removed before the next request. The model no longer has
+  to cut its own trace out of the file on every edit.
+- **`keep_reasoning_turns=N`: stale reasoning is not carried.** Only the newest N
+  assistant turns keep their `reasoning_content`. The chat templates of reasoning models do
+  not send earlier turns' reasoning back to the model, so on older turns it only counts
+  against the budget.
+- **`ctx_tool=true`: one-line edits.** The harness installs a `ctx` command in the
+  sandbox ([`context_env/ctx_tool.py`](context_env/ctx_tool.py)) and describes it in the
+  system prompt. `ctx offload FILE START END [NOTE]`, `ctx cut START END [NOTE]` and
+  `ctx sub OLD NEW` edit the file by short anchors; `ctx find` and `ctx turns` look at it
+  without printing it; `ctx task START END` prints a region of the pinned task text, which
+  is not in the file. `ctx` never searches the model's own commands, writes nothing unless
+  the whole command succeeds, and appends when it offloads. It needs `python3` in the
+  sandbox and is left out when there is none.
+- **`overflow_policy=archive`: an overflow does not end the run.** When the next request
+  would be over the limit, the harness moves whole turns out of the context into
+  `/tmp/.live_ctx/archive/overflow-NNNN.txt`, word for word, until the context is down to
+  `overflow_target_ratio` (0.75) of the limit, and a pinned note tells the model where they
+  went. Turns the model has not touched go before turns it has rewritten, and within each
+  the model's own commands and outputs go before user messages, oldest first. The newest
+  turn always stays, so a message that has just arrived is always sent. The context is
+  recorded as a snapshot before anything is moved.
 
 ## Layout
 
 | directory | contents |
 |---|---|
 | [`clm_agent/`](clm_agent/) | `ClmAgent`, the agent loop, and its system prompt |
-| [`context_env/`](context_env/) | the context file: writing it to the sandbox, reading edits back, the edit gate |
-| [`context_utils/`](context_utils/) | rendering the context to text and parsing an edited file back into messages |
+| [`context_env/`](context_env/) | the context file: writing it to the sandbox, reading edits back, the edit gate, the archive of removed text, the `ctx` command |
+| [`context_utils/`](context_utils/) | rendering the context to text and parsing an edited file back into messages; housekeeping (spent edit turns, overflow page-out) |
 | [`utils/`](utils/) | token budget (nudges, rollback-and-retry, final turn), finish policies, token counting, checkpoint and resume, skill mounting |
 | [`configs/`](configs/) | configs used for zero-shot evaluation |
 | [`task_templates/`](task_templates/) | how the task is presented to the model |
@@ -109,6 +148,11 @@ before Harbor starts).
 | `lm_call_cap` | `2*max_steps+24` | Cap on the main agent's LM calls. Free context-editing turns still count here. `0` disables it. |
 | `finalize_nudge_turns`, `finalize_message` | 3, none | In the last N turns, a notice tells the model to write its final output and submit. The count uses whichever runs out first, task steps or LM calls under the cap (`finalize_on_lm_call_cap`, default on). `finalize_message` is appended to the notice. |
 | `allow_edit_growth` / `CLM_EDIT_GATE` | fit | Edit gate. `fit` accepts an edit if the result fits the limit. `shrink` accepts it only if the context gets smaller. Both take `fit` or `shrink`; the kwarg also takes `true` (fit) or `false` (shrink). A rejected edit is not applied, and the model is told why. The kwarg overrides the env var. |
+| `keep_edit_turns` | none (keep all) | Keep only the newest N applied-edit turns in the context; see [Optional housekeeping](#optional-housekeeping). |
+| `keep_reasoning_turns` | none (keep all) | Keep `reasoning_content` only on the newest N assistant turns. |
+| `ctx_tool` | false | Install the `ctx` command in the sandbox and describe it in the system prompt. |
+| `overflow_policy`, `overflow_target_ratio` | `stop`, 0.75 | `archive`: over the limit, move the oldest turns to files in the sandbox and go on, before the rollback-retry and final-turn mechanism gets a say. `stop`: that mechanism alone. |
+| `calibrate_tokens` | true | The limit is enforced on a token count scaled to the served model's tokenizer (learned from the server's reported prompt sizes). `false` counts in `o200k_base` tokens for every model, which is the unit ContextBench states its budget in; the served model's window must then have room for its own, possibly larger, count. |
 | `finish_policy` | `submit` | `submit`: the model ends the run with `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`. `open_ended`: there is no finish command. |
 | `task_template` | `terminal_agent_tasks` | How the task is presented: `terminal_agent_tasks`, `open_problems` (the instruction as is), or `edgebench`. |
 | `temperature`, `top_p`, `max_tokens` | 0.7, 0.95, 16384 | Sampling. Pass `none` to omit `temperature` or `top_p`. |

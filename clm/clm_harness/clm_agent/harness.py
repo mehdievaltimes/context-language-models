@@ -59,7 +59,9 @@ from ..utils.resume import Checkpointer, ResumeState
 from ..utils.skills import SkillMount
 from ..utils.lm_compat import token_cap_key
 from ..context_env.edit_gate import resolve_allow_edit_growth
-from ..context_env.env import ContextEnv
+from ..context_env.env import ARCHIVE_SUBDIR, ContextEnv
+from ..context_utils import housekeeping
+from ..context_utils.context_string import for_model, render_removed
 from ..context_env.paths import Paths
 from ..utils.tool_schemas import BASH_TOOL
 from ..task_templates import instance_template as _load_instance_template
@@ -244,6 +246,26 @@ class ClmAgent(BaseAgent):
         # "submit" (default): the agent ends the run with the submit command.
         # "open_ended": no finish command; the run ends at its step/time limit.
         finish_policy: str = "submit",
+        # Housekeeping (clm_harness.context_utils.housekeeping). Both are off by default.
+        # keep_edit_turns: how many of the newest applied-edit turns (the editing command
+        # and the harness note about it) stay in the context; older ones are removed.
+        # None keeps them all.
+        keep_edit_turns: int | str | None = None,
+        # keep_reasoning_turns: how many of the newest assistant turns keep their
+        # reasoning_content. None keeps it on every turn.
+        keep_reasoning_turns: int | str | None = None,
+        # overflow_policy: what happens when the context is over its limit. "stop": the
+        # rollback-retry / final-turn mechanism above. "archive": first move the oldest
+        # turns out of the context into files under the context directory, until it is
+        # down to overflow_target_ratio of the limit; the run goes on.
+        overflow_policy: str = "stop",
+        overflow_target_ratio: float = 0.75,
+        # Install the `ctx` command (context_env/ctx_tool.py) in the sandbox and describe
+        # it in the system prompt: one-line edits of the context file by anchors.
+        ctx_tool: bool | str = False,
+        # Scale the token count to the served model's tokenizer (see BudgetController).
+        # False counts the budget in o200k tokens for every model.
+        calibrate_tokens: bool | str = True,
         **kwargs: Any,
     ) -> None:
         removed = sorted(k for k in kwargs if k in _REMOVED_KWARGS)
@@ -303,7 +325,9 @@ class ClmAgent(BaseAgent):
             retry_edit_margin_tokens=self.retry_edit_margin_tokens,
             protect_prefix=_PROTECT,
             compaction_hint=hint,
+            calibrate=self._as_bool(calibrate_tokens),
         )
+        self.calibrate_tokens = self._as_bool(calibrate_tokens)
         self.finalize_nudge_turns = int(finalize_nudge_turns)
         self.finalize_message = finalize_message
         if lm_call_cap is None or (isinstance(lm_call_cap, str)
@@ -353,6 +377,33 @@ class ClmAgent(BaseAgent):
         self._rolled_back_cmds: list[str] = []
         # FLOPs accounting: ONE monotonic counter over ALL LM calls (see _snap).
         self._snap_step = 0
+        # Housekeeping state.
+        if keep_edit_turns is None or (isinstance(keep_edit_turns, str)
+                                       and keep_edit_turns.strip().lower() in ("", "none", "all")):
+            self.keep_edit_turns: int | None = None
+        else:
+            self.keep_edit_turns = max(0, int(keep_edit_turns))
+        if keep_reasoning_turns is None or (
+                isinstance(keep_reasoning_turns, str)
+                and keep_reasoning_turns.strip().lower() in ("", "none", "all")):
+            self.keep_reasoning_turns: int | None = None
+        else:
+            self.keep_reasoning_turns = max(0, int(keep_reasoning_turns))
+        self.n_reasoning_chars_dropped = 0
+        self.overflow_policy = str(overflow_policy or "stop").strip().lower()
+        if self.overflow_policy not in ("stop", "archive"):
+            raise ValueError(f"overflow_policy must be stop|archive, got {overflow_policy!r}")
+        self.overflow_target_ratio = min(max(float(overflow_target_ratio), 0.1), 1.0)
+        self.ctx_tool = self._as_bool(ctx_tool)
+        self._ctx.ctx_tool = self.ctx_tool
+        self._edit_call_ids: list[str] = []     # applied edits still in the context
+        self.n_edit_turns_dropped = 0
+        self._overflow_index: int | None = None
+        self._overflow_files: list[str] = []
+        self.n_overflow_pageouts = 0
+        self._n_extra_snaps = 0                # snapshots taken outside the per-call series
+        self.n_turns_paged_out = 0
+        self.n_tokens_paged_out = 0
 
     @staticmethod
     def _as_bool(value: Any) -> bool:
@@ -448,6 +499,72 @@ class ClmAgent(BaseAgent):
             messages[self._ledger_index]["content"] = content
         self._retry_ledger = messages[self._ledger_index]
 
+    # --------------------------------------------------------- housekeeping
+    async def _page_out(self, messages: list[dict[str, Any]], environment: BaseEnvironment) -> None:
+        """Overflow with ``overflow_policy="archive"``: move the oldest turns into a file
+        in the sandbox and say so in a pinned note, instead of ending the run."""
+        limit = self._budget.strict_target
+        before = self._budget.count(messages)
+        if not limit or before <= limit:
+            return
+        # What is about to leave the context is recorded first, so an answer the model
+        # has just produced is still in the per-turn record the graders read. It takes
+        # a number of its own, so the untagged per-iteration records move up with it.
+        self._snap(messages, "turn")
+        self._n_extra_snaps += 1
+        taken = housekeeping.page_out_oldest(
+            messages, protect=self._protect, count=self._budget.count,
+            target=int(limit * self.overflow_target_ratio),
+        )
+        if not taken:
+            return
+        after = self._budget.count(messages)
+        name = f"overflow-{self.n_overflow_pageouts + 1:04d}.txt"
+        saved = await self._ctx.archive_text(
+            environment, render_removed(taken, set()), name
+        )
+        self.n_overflow_pageouts += 1
+        self.n_turns_paged_out += len(taken)
+        self.n_tokens_paged_out += max(before - after, 0)
+        if saved:
+            self._overflow_files.append(saved)
+        live = {(tc or {}).get("id") for m in messages for tc in m.get("tool_calls") or []}
+        self._edit_call_ids = [i for i in self._edit_call_ids if i in live]
+        content = self._overflow_note(limit, len(taken), before, after, saved)
+        if self._overflow_index is None:
+            self._overflow_index = self._protect
+            messages.insert(self._protect, {"role": "user", "content": content})
+            self._protect += 1
+            self._budget.protect_prefix = self._protect
+            self._ctx.protect = self._protect
+        else:
+            messages[self._overflow_index]["content"] = content
+        logger.warning(
+            "context over limit (%d > %d): moved %d turn(s) to %s, now %d tokens",
+            before, limit, len(taken), saved or "(not saved)", after,
+        )
+
+    def _overflow_note(
+        self, limit: int, n_taken: int, before: int, after: int, saved: str | None
+    ) -> str:
+        where = f"{_CTX_DIR}/{ARCHIVE_SUBDIR}"
+        last = (
+            f"The turns moved just now are in {saved}."
+            if saved else
+            "The turns moved just now could not be saved and are gone."
+        )
+        return (
+            f"[SYSTEM NOTICE: CONTEXT OVERFLOW] Your context went over its {limit}-token "
+            f"limit ({before} tokens), so your {n_taken} oldest turn(s) were moved out of it "
+            f"and it is now ~{after} tokens. Your own commands and their outputs go first, "
+            f"then the oldest messages. {last} This has happened "
+            f"{self.n_overflow_pageouts} time(s), {self.n_turns_paged_out} turn(s) in all; "
+            f"every one is kept word for word in {where}/overflow-*.txt, so search those "
+            f"files (grep) for anything you need that is no longer in front of you. It "
+            f"happens only when the context is left to fill up: keep it small yourself and "
+            f"nothing is moved."
+        )
+
     # ------------------------------------------------------------------- run
     async def run(
         self, instruction: str, environment: BaseEnvironment, context: AgentContext
@@ -460,8 +577,15 @@ class ClmAgent(BaseAgent):
             else "your model's full context window"
         )
         system_content = _SYSTEM_TEMPLATE.replace("{{context_budget}}", budget_str)
+        extras = ""
+        if self.keep_edit_turns is not None:
+            extras += _PROMPTS["edit_turns_note"].rstrip("\n") + "\n\n"
+        if self.overflow_policy == "archive":
+            extras += _PROMPTS["overflow_note"].rstrip("\n") + "\n\n"
+        if self._ctx.ctx_tool:
+            extras += _PROMPTS["ctx_tool_section"].rstrip("\n") + "\n\n"
         system_content = system_content.replace(
-            "{{finish_instructions}}", self.finish_policy.prompt_fragment()
+            "{{finish_instructions}}", extras + self.finish_policy.prompt_fragment()
         )
         if self._skills.enabled:
             system_content += "\n\n---\n\n" + self._skills.prompt_suffix()
@@ -476,6 +600,8 @@ class ClmAgent(BaseAgent):
             budget_tokens=self._budget.strict_target,
         )
         self._resume.write_manifest(self.logs_dir)
+        if self._ctx.ctx_tool:
+            await self._ctx.write_task_file(environment, messages[:_PROTECT])
 
         timing_log: list[dict[str, Any]] = []
         agent_step_metrics: list[dict[str, Any]] = []  # per-kept-turn usage, for the ATIF export
@@ -515,7 +641,18 @@ class ClmAgent(BaseAgent):
                 if fin is not None:
                     messages.append(fin)
 
-                tk.record(self.logs_dir, total_iters, messages)
+                if self.keep_edit_turns is not None:
+                    self.n_edit_turns_dropped += housekeeping.drop_spent_edit_turns(
+                        messages, self._edit_call_ids, keep=self.keep_edit_turns,
+                        protect=self._protect,
+                    ) // 2
+                if self.keep_reasoning_turns is not None:
+                    self.n_reasoning_chars_dropped += housekeeping.drop_old_reasoning(
+                        messages, keep=self.keep_reasoning_turns, protect=self._protect)
+                if self.overflow_policy == "archive":
+                    await self._page_out(messages, environment)
+
+                tk.record(self.logs_dir, total_iters + self._n_extra_snaps, messages)
                 await self._ckpt.maybe(environment, messages)
 
                 # Context-limit mechanism (clm_harness.utils.budget): token gate, escalating
@@ -554,7 +691,8 @@ class ClmAgent(BaseAgent):
                     break
 
                 # Record the context actually sent this step (after gate/nudge).
-                tk.annotate(self.logs_dir, total_iters, {"sent_tokens": tk.count_tokens(messages)[0]})
+                tk.annotate(self.logs_dir, total_iters + self._n_extra_snaps,
+                            {"sent_tokens": tk.count_tokens(messages)[0]})
                 # Replayable snapshot of that same sent context, one per LM call.
                 self._snap(messages, "agent")
 
@@ -620,6 +758,8 @@ class ClmAgent(BaseAgent):
                 tool_content = obs.render()
 
                 messages.append({"role": "tool", "tool_call_id": tool_call_id, "content": tool_content})
+                if ctx_changed and result.return_code == 0 and tool_call_id:
+                    self._edit_call_ids.append(tool_call_id)
                 n_bash += 1
                 timing_log.append(
                     {"step": step + 1, "llm_s": round(llm_time, 1), "bash_s": round(exec_time, 1),
@@ -647,7 +787,8 @@ class ClmAgent(BaseAgent):
                     step += 1
         finally:
             self.logs_dir.mkdir(parents=True, exist_ok=True)
-            tk.record(self.logs_dir, total_iters + 1, messages, extra={"final": True})
+            tk.record(self.logs_dir, total_iters + 1 + self._n_extra_snaps, messages,
+                      extra={"final": True})
             # Final retained context as one more snapshot on the same counter,
             # so a FLOPs replay sees the final context too.
             self._snap(messages, "final")
@@ -670,6 +811,21 @@ class ClmAgent(BaseAgent):
                         # under the fit gate).
                         "n_ctx_grew": self._ctx.n_ctx_grew,
                         "n_ctx_rejected": self._ctx.n_ctx_rejected,
+                        # Edits left unapplied because their command exited non-zero,
+                        # and applied edits whose removed text was archived.
+                        "n_ctx_failed": self._ctx.n_ctx_failed,
+                        "n_ctx_archived": self._ctx.n_ctx_archived,
+                        "keep_edit_turns": self.keep_edit_turns,
+                        "n_edit_turns_dropped": self.n_edit_turns_dropped,
+                        "keep_reasoning_turns": self.keep_reasoning_turns,
+                        "n_reasoning_chars_dropped": self.n_reasoning_chars_dropped,
+                        "overflow_policy": self.overflow_policy,
+                        "n_overflow_pageouts": self.n_overflow_pageouts,
+                        "n_turns_paged_out": self.n_turns_paged_out,
+                        "n_tokens_paged_out": self.n_tokens_paged_out,
+                        "ctx_tool": self.ctx_tool,
+                        "calibrate_tokens": self.calibrate_tokens,
+                        "tok_ratio": round(self._budget.tok_ratio, 4),
                         "ctx_hint": self.ctx_hint_used,
                         "free_ctx_turns": free_ctx_turns,
                         "total_iters": total_iters,
@@ -765,7 +921,7 @@ class ClmAgent(BaseAgent):
             try:
                 kwargs: dict[str, Any] = {
                     "model": model,
-                    "messages": messages,
+                    "messages": for_model(messages),
                     "tools": [BASH_TOOL],
                     # Some models reject max_tokens (see utils.lm_compat).
                     token_cap_key(model): self.max_tokens,

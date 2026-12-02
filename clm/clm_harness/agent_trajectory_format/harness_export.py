@@ -220,10 +220,11 @@ def _response_after_rewrite(
     A dedicated edit tool is matched by name. The CLM harness edits through an ordinary
     ``bash`` call: it rewrites the context, appends that assistant turn and its tool
     result, and may then append harness notices (user role) before the next request, so
-    the reply is not necessarily the last two messages. ``parse_back`` never produces
-    ``tool_calls``, so the reply is the last assistant turn carrying ``tool_calls`` that
-    is followed only by its tool results and user/system notices and does not already
-    occur in ``cur``. Returns ``[]`` when there is none (a rollback discarded the reply)."""
+    the reply is not necessarily the last two messages. Turns an edit left untouched keep
+    their ``tool_calls``, but the reply is always appended after them, so it is the last
+    assistant turn carrying ``tool_calls`` that is followed only by its tool results and
+    user/system notices and does not already occur in ``cur``. Returns ``[]`` when there
+    is none (a rollback discarded the reply)."""
     tail = nxt[-2:]
     if len(tail) == 2 and _snapshot_has_edit(tail[0], edit_tool_names):
         return list(tail)

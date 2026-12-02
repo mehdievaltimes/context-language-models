@@ -8,17 +8,29 @@
 
 ``step(command, messages)`` is the whole env-side turn: write the mirror, run
 the command, reconcile the edit, and append the readout.
+
+An edit reaches the conversation only when the command that made it exits 0, and
+the text it removes is first saved under ``<ctx_dir>/archive/`` in the sandbox, so
+a command that fails half way cannot empty the context and a deletion can be
+searched for afterwards.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
-from ..context_utils.context_string import parse_back, render_editable
+from ..context_utils.context_string import (
+    parse_back,
+    reconcile,
+    render_editable,
+    render_removed,
+    rendered_text,
+)
 from ..utils import tokens as tk
 from ..utils.budget import BudgetController
 from ..utils.finish_policy import SUBMIT_MARKER, is_submit_command
@@ -35,9 +47,19 @@ _DEFAULT_OBS = {"head_chars": 5000, "tail_chars": 5000,
 TRIVIAL_EDIT_TOKENS = 32
 TRIVIAL_EDIT_FRACTION = 0.01
 
+# Where the text an applied edit removed is kept, under the context directory.
+ARCHIVE_SUBDIR = "archive"
+
 # A command that names the context directory only through one of these path parts is not
 # an attempt to edit the mirror, so it gets no "your edit matched nothing" note.
-_NOT_AN_EDIT = ("SUBCTX", "finished_subagents", "subagents")
+_NOT_AN_EDIT = ("SUBCTX", "finished_subagents", "subagents", f"/{ARCHIVE_SUBDIR}", "/bin/ctx",
+                "LIVE_CTX_TASK")
+
+# The `ctx` command (ctx_tool.py), installed under the context directory on request.
+CTX_TOOL_SUBDIR = "bin"
+CTX_TOOL_SOURCE = Path(__file__).with_name("ctx_tool.py")
+# A call of one of its editing subcommands, as a shell word of its own.
+_CTX_TOOL_EDIT_RE = re.compile(r"(?:^|[;&|(\n])[ \t]*(?:\S*/)?ctx\s+(?:offload|cut|sub)\b")
 
 
 class ContextEnv:
@@ -78,17 +100,64 @@ class ContextEnv:
         self.n_ctx_syncs_real = 0
         self.n_ctx_grew = 0
         self.n_ctx_rejected = 0
+        # Edits left unapplied because the command that made them exited non-zero.
+        self.n_ctx_failed = 0
+        # Applied edits whose removed text was saved to the archive.
+        self.n_ctx_archived = 0
+        # Install the `ctx` command at setup; cleared again if the sandbox cannot run it.
+        self.ctx_tool = False
 
     # ------------------------------------------------------------------ setup
     async def setup_dirs(self, environment: Any) -> None:
         p = self.paths
-        cmd = f"mkdir -p {p.ctx_dir}"
+        archive_dir = f"{p.ctx_dir}/{ARCHIVE_SUBDIR}"
+        cmd = f"mkdir -p {archive_dir}"
         if self.persistent_bash:
             cmd = (
-                f"mkdir -p {p.state_dir} {p.ctx_dir} && pwd > {p.state_dir}/cwd && "
+                f"mkdir -p {p.state_dir} {archive_dir} && pwd > {p.state_dir}/cwd && "
                 f"export -p > {p.state_dir}/env"
             )
         await environment.exec(command=cmd, timeout_sec=10)
+        if self.ctx_tool:
+            self.ctx_tool = await self.install_ctx_tool(environment)
+
+    async def install_ctx_tool(self, environment: Any) -> bool:
+        """Put the ``ctx`` command on the sandbox's PATH. False (and nothing is
+        advertised to the model) when the sandbox has no python3 to run it."""
+        p = self.paths
+        tool = f"{p.ctx_dir}/{CTX_TOOL_SUBDIR}/ctx"
+        try:
+            await environment.exec(
+                command=f"mkdir -p {p.ctx_dir}/{CTX_TOOL_SUBDIR}", timeout_sec=10)
+            await environment.upload_file(str(CTX_TOOL_SOURCE), tool)
+            cmd = (
+                f"command -v python3 >/dev/null && chmod +x {tool} && "
+                f"(ln -sf {tool} /usr/local/bin/ctx 2>/dev/null || true) && {tool} --help"
+            )
+            if self.persistent_bash:
+                # The persistent shell restores its environment from this file.
+                cmd += (
+                    f' && export PATH="{p.ctx_dir}/{CTX_TOOL_SUBDIR}:$PATH"'
+                    f" && export -p > {p.state_dir}/env"
+                )
+            result = await environment.exec(command=cmd, timeout_sec=20)
+            return getattr(result, "return_code", 1) == 0
+        except Exception:  # noqa: BLE001 - the tool is a convenience, never a requirement
+            return False
+
+    async def write_task_file(self, environment: Any, prefix: list[dict[str, Any]]) -> None:
+        """A read-only copy of the pinned prefix next to the mirror, for ``ctx task``.
+        It is never read back, so nothing the model does to it reaches the context."""
+        text = "\n\n".join(rendered_text(m) for m in prefix)
+        staging = self.host_mirror.with_suffix(".task.txt")
+        try:
+            staging.write_text(text, encoding="utf-8")
+            await environment.upload_file(
+                str(staging), f"{self.paths.ctx_dir}/LIVE_CTX_TASK.txt")
+        except Exception:  # noqa: BLE001 - a convenience, never a requirement
+            pass
+        finally:
+            staging.unlink(missing_ok=True)
 
     # ----------------------------------------------------------- command wrap
     def wrap(self, command: str) -> str:
@@ -123,6 +192,31 @@ class ContextEnv:
             return self.host_mirror.read_text(encoding="utf-8", errors="replace")
         except Exception:  # noqa: BLE001
             return None
+
+    async def archive_removed(self, environment: Any, removed: str) -> str | None:
+        """Save the text an applied edit removed where the model can search it."""
+        saved = await self.archive_text(
+            environment, removed, f"edit-{self.n_ctx_syncs:04d}-{int(time.time())}.txt"
+        )
+        if saved:
+            self.n_ctx_archived += 1
+        return saved
+
+    async def archive_text(self, environment: Any, text: str, name: str) -> str | None:
+        """Write ``text`` to ``<ctx_dir>/archive/<name>`` in the sandbox.
+
+        Returns the sandbox path, or ``None`` if it could not be written: the archive
+        is a safety net and must never fail a turn."""
+        path = f"{self.paths.ctx_dir}/{ARCHIVE_SUBDIR}/{name}"
+        staging = self.host_mirror.with_suffix(".removed.txt")
+        try:
+            staging.write_text(text, encoding="utf-8")
+            await environment.upload_file(str(staging), path)
+        except Exception:  # noqa: BLE001
+            return None
+        finally:
+            staging.unlink(missing_ok=True)
+        return path
 
     def status_line(self, messages: list[dict[str, Any]], tokens: int) -> str:
         """Reply to a ``context_status`` call. The tool is not advertised, but a model that
@@ -197,7 +291,7 @@ class ContextEnv:
 
         touched_ctx = ("LIVE_CTX_MAIN" in command) or (
             p.ctx_dir in command and not any(s in command for s in _NOT_AN_EDIT)
-        )
+        ) or bool(self.ctx_tool and _CTX_TOOL_EDIT_RE.search(command))
         read_back = await self.read_mirror(environment)
         before = tk.count_tokens(messages)[0]
         limit = self.budget.strict_target or self.context_budget_tokens or 0
@@ -209,9 +303,25 @@ class ContextEnv:
         ctx_changed = False
 
         if read_back is not None and read_back.strip() != rendered.strip():
-            ctx_note, ctx_changed = self._apply_edit(
-                messages, rendered, read_back, before, limit, edit_rec
-            )
+            rc = getattr(result, "return_code", 0)
+            if rc != 0:
+                # A failed command may have left the file half written or empty.
+                # The next turn rewrites it from the conversation, so nothing is lost.
+                self.n_ctx_failed += 1
+                ctx_note = (
+                    f"\n[LIVE_CTX_MAIN.txt: edit NOT applied — your command exited "
+                    f"{rc} (see error above), so the changes it made to the file were "
+                    f"discarded (still ~{before} tokens). Fix the command and run it "
+                    f"again.]"
+                )
+            else:
+                ctx_note, ctx_changed, removed = self._apply_edit(
+                    messages, rendered, read_back, before, limit, edit_rec
+                )
+                if ctx_changed and removed:
+                    saved = await self.archive_removed(environment, removed)
+                    if saved:
+                        ctx_note += f"\n[text removed by this edit is saved in {saved}]"
         elif touched_ctx:
             rc = getattr(result, "return_code", 0)
             if rc != 0:
@@ -265,10 +375,17 @@ class ContextEnv:
         before: int,
         limit: int,
         edit_rec: dict[str, Any],
-    ) -> tuple[str, bool]:
-        candidate = parse_back(read_back, messages[:self.protect])
-        after = tk.count_tokens(candidate)[0]
-        baseline = tk.count_tokens(parse_back(rendered, messages[:self.protect]))[0]
+    ) -> tuple[str, bool, str]:
+        """Apply the edited mirror to ``messages`` if the edit gate accepts it.
+
+        Returns ``(note, applied, removed)``; ``removed`` is the text of the turns the
+        edit deleted or rewrote, for the archive."""
+        prefix, originals = messages[:self.protect], messages[self.protect:]
+        candidate, unchanged = reconcile(read_back, prefix, originals)
+        # The gate measures both sides as plain text, so whether a turn keeps its
+        # tool-call structure never counts for or against an edit.
+        after = tk.count_tokens(parse_back(read_back, prefix))[0]
+        baseline = tk.count_tokens(parse_back(rendered, prefix))[0]
         edit_rec.update(before=baseline, after=after)
         if after > baseline and not edit_gate.may_grow(
             allow_growth=self.allow_edit_growth, limit=limit, after=after
@@ -277,8 +394,9 @@ class ContextEnv:
             rule = edit_gate.reject_rule(allow_growth=self.allow_edit_growth, limit=limit)
             return edit_gate.rejected_note(
                 baseline=baseline, after=after, before=before, rule=rule
-            ), False
+            ), False, ""
 
+        removed = render_removed(originals, unchanged)
         messages[:] = candidate
         self.n_ctx_syncs += 1
         # Delta measured baseline-vs-after, both round-tripped through render/parse, so
@@ -312,5 +430,5 @@ class ContextEnv:
                 f"\n[LIVE_CTX_MAIN.txt: edit applied — context ~{before}->{after} "
                 f"tokens, {len(messages)} turns]"
             )
-        return note, True
+        return note, True, removed
 
