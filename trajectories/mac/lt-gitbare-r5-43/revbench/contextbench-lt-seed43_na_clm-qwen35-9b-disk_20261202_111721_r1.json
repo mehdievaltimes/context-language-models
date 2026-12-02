@@ -1,0 +1,65 @@
+{
+  "binary": "contextbench/lt-seed43",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b-disk",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 23,
+  "reasoning_used": 24,
+  "hints": 0,
+  "wall_time": 1406.8,
+  "last_message": "The context budget has been reached and this is the final turn. I need to:\n1. First find the answer for QUERY 1 (req=e8e5180e)\n2. Write the answer in an ANSWER block\n3. Submit the final output\n\nLet me search for req=e8e5180e in the log files I've been storing.",
+  "tokens": {
+    "input_tokens": 173058,
+    "cached_input_tokens": 111342,
+    "output_tokens": 11023,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 184081
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.0,
+      "max": 1.0,
+      "matched": 0.0,
+      "total": 6.0,
+      "n_answered": 1.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed43_na_clm-qwen35-9b-disk_20261202_111721_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed43_na_clm-qwen35-9b-disk_20261202_111721_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "a581e9197bbf96c8cc0567cf3745552716b6251f",
+    "branch": "main",
+    "verified": true,
+    "events": 103,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true,
+      "ctxvc_lookup": true,
+      "ctxvc_edit": true,
+      "ctxvc_disk": true
+    }
+  }
+}

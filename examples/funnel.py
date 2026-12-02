@@ -70,6 +70,7 @@ ARMS = {  # folder prefix -> (task, arm); a longer prefix before its shorter one
     "lt-gitedit": ("log triage", "git, editing command"),
     "lt-gitlookupedit": ("log triage", "git, lookup and editing commands"),
     "lt-gitlookupedit2": ("log triage", "git, both commands, answer first"),
+    "lt-gitbare": ("log triage", "git, both commands, no method text"),
     "lt-git": ("log triage", "git"),
     "kv-manifest": ("key-value", "reminders and rollbacks, storage line"),
     "kv-plain": ("key-value", "reminders and rollbacks"),

@@ -1,0 +1,33 @@
+{
+  "rewards": {
+    "reward": 0.0,
+    "reward_lookup": 0.0,
+    "reward_count": 0.0,
+    "reward_attempted": 0.0,
+    "n_answered": 1.0,
+    "matched": 0.0,
+    "total": 6.0,
+    "n_snapshots": 42.0,
+    "graded_from": "snapshots",
+    "grader_valid": 1.0,
+    "agent_peak_tokens": 7406.0,
+    "agent_mean_tokens": 5317.452380952381
+  },
+  "graded_from": "snapshots",
+  "terminated_by": null,
+  "agent_dir": "runs/trials/lt-gitbare-r2-43/agent",
+  "stream": {
+    "n_ops_delivered": 13,
+    "n_ops_total": 18,
+    "terminated_by": null,
+    "n_refusals": 0,
+    "n_explains": 1,
+    "stream": {
+      "count": 18,
+      "sha256": "08b766d2b7f5c8e1e58d96c833ef5b6faf2f08af5da4c422139ecd671f9d6f10",
+      "verified": true,
+      "path": "/app/stream/chunks.jsonl",
+      "removed": true
+    }
+  }
+}

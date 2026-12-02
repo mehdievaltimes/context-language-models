@@ -1,0 +1,65 @@
+{
+  "binary": "contextbench/lt-seed43",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b-disk",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 22,
+  "reasoning_used": 23,
+  "hints": 0,
+  "wall_time": 1392.2,
+  "last_message": "The context is at the limit. I need to search for the req=6ef66ae2 in the log files that I already loaded. Let me check the files I have and search in them. The context says I have batches 0000, 0009, 0010, 0011 loaded. Let me check what files exist and search for the req ID.\n\nLooking at the context, I see there's a log file at /tmp/log_batch_0000.txt. Let me search in all the log batch files I have.\n\nSince this is my final turn, I need to:\n1. Search for the req=6ef66ae2 in the log files\n2. Output the ANSWER block if found\n3. Then output READY_FOR_NEXT_OP\n\nLet me check what files exist and search for the req ID.",
+  "tokens": {
+    "input_tokens": 176845,
+    "cached_input_tokens": 110006,
+    "output_tokens": 10347,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 187192
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.0,
+      "max": 1.0,
+      "matched": 0.0,
+      "total": 6.0,
+      "n_answered": 1.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed43_na_clm-qwen35-9b-disk_20261202_093934_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed43_na_clm-qwen35-9b-disk_20261202_093934_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "f4eecd4ccb45995ccde950bb2c93ff38bf8a2700",
+    "branch": "main",
+    "verified": true,
+    "events": 102,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true,
+      "ctxvc_lookup": true,
+      "ctxvc_edit": true,
+      "ctxvc_disk": true
+    }
+  }
+}

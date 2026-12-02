@@ -1,0 +1,65 @@
+{
+  "binary": "contextbench/lt-seed42",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b-disk",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 60,
+  "reasoning_used": 60,
+  "hints": 0,
+  "wall_time": 2285.2,
+  "last_message": "Some files don't exist. Let me check which files exist and then search in those files.",
+  "tokens": {
+    "input_tokens": 379113,
+    "cached_input_tokens": 281056,
+    "output_tokens": 17755,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 396868
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.16666666666666666,
+      "max": 1.0,
+      "matched": 1.0,
+      "total": 6.0,
+      "n_answered": 2.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed42_na_clm-qwen35-9b-disk_20261202_085219_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed42_na_clm-qwen35-9b-disk_20261202_085219_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "b4f517b0d86ae6bee5a96f46342b4cc794815002",
+    "branch": "main",
+    "verified": true,
+    "events": 242,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true,
+      "ctxvc_lookup": true,
+      "ctxvc_edit": true,
+      "ctxvc_disk": true
+    }
+  }
+}

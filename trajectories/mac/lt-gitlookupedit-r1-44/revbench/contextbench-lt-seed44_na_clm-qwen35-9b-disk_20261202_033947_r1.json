@@ -1,0 +1,65 @@
+{
+  "binary": "contextbench/lt-seed44",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b-disk",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 33,
+  "reasoning_used": 33,
+  "hints": 0,
+  "wall_time": 722.5,
+  "last_message": "This is the final query (0 operations remaining). I've answered it with the ANSWER block. Now I need to signal completion by running the standalone command `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.",
+  "tokens": {
+    "input_tokens": 179770,
+    "cached_input_tokens": 135372,
+    "output_tokens": 2756,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 182526
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": true,
+    "additional_info": {
+      "score": 1.0,
+      "max": 1.0,
+      "matched": 6.0,
+      "total": 6.0,
+      "n_answered": 6.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed44_na_clm-qwen35-9b-disk_20261202_033947_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed44_na_clm-qwen35-9b-disk_20261202_033947_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "f12bd142632f0e8463a0e1c3c6c92653053f38d9",
+    "branch": "main",
+    "verified": true,
+    "events": 133,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true,
+      "ctxvc_lookup": true,
+      "ctxvc_edit": true,
+      "ctxvc_disk": true
+    }
+  }
+}

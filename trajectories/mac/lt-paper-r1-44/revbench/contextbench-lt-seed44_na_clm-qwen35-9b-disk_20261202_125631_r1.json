@@ -1,0 +1,62 @@
+{
+  "binary": "contextbench/lt-seed44",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b-disk",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 26,
+  "reasoning_used": 26,
+  "hints": 0,
+  "wall_time": 518.9,
+  "last_message": "This was the final query (0 ops remaining). I've answered it. Now I should issue the complete task command to finish.",
+  "tokens": {
+    "input_tokens": 131074,
+    "cached_input_tokens": 110883,
+    "output_tokens": 4425,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 135499
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.8333333333333334,
+      "max": 1.0,
+      "matched": 5.0,
+      "total": 6.0,
+      "n_answered": 6.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed44_na_clm-qwen35-9b-disk_20261202_125631_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed44_na_clm-qwen35-9b-disk_20261202_125631_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "903e6d614e6e43d052ba0f10cb0e06a89211b2ba",
+    "branch": "main",
+    "verified": true,
+    "events": 113,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_disk": true
+    }
+  }
+}

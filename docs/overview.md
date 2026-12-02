@@ -76,7 +76,7 @@ The tool is not the claim of the paper. A commit log for a context exists in pie
 
 ## The results so far, as one story
 
-The section numbers are those of [results.md](results.md). Sections 1 to 11 use the key-value task, section 12 the log-triage task and section 13 both; the two tasks are described below.
+The section numbers are those of [results.md](results.md). Sections 1 to 11 use the key-value task, section 12 the log-triage task, section 13 both and section 14 log triage; the two tasks are described below.
 
 | Section | What was tried | What happened |
 |---|---|---|
@@ -92,6 +92,7 @@ The section numbers are those of [results.md](results.md). Sections 1 to 11 use 
 | 11 | Give the history as a git repository | Told only that it exists: 0 of 6 and never used. Told exactly how: 5 of 6 |
 | 12 | The same on a second task, log triage, beside the paper's own method, on three seeds | Paper's method (move each batch to a file): 15 of 18. Git, told exactly how: 7 of 18, with lookups almost as good (7 of 9 against 9 of 9) and every count wrong, because of a mistake in the count command we gave it. With the command corrected: 16 of 18 answers found, as with the paper's method, and 10 of 18 scored, because one run never printed its answers in the required form. No method: 3 of 18 |
 | 13 | Section 12's git method on a desktop GPU, with a command that cuts a batch by name, one that counts only the task's data, and a line saying where the data is; five runs per arm and seed | Cut by command: 80 of 90 against 60, and it never broke, where the cut the model typed broke in 5 of 30 runs. Search by command: every question right in the 11 runs whose cut held. Both commands: every answer found, 84 of 90; told also to answer before moving on, 73. The paper's method, run the same way: 73 of 90, with a batch that never reached a file in 5 of 15 runs. Told where its data is: no help |
+| 14 | The same comparison on the Mac: the paper's method, git with both commands, and the commands without the method text; five runs per arm and seed | Both commands: 88 of 90. The paper's method: 67 of 90, with a batch that never reached a file in 6 of 15 runs, three times right after the model's reasoning said it was saved. Over both machines the commands lead by 1.07 questions a run (p = 0.002). The commands described in the system prompt but no method text: used twice in 15 runs, 8 of 90 |
 
 ## Where that leaves us
 
@@ -101,7 +102,9 @@ The section numbers are those of [results.md](results.md). Sections 1 to 11 use 
 
 **And it needs tools it cannot get wrong.** On a second machine (section 13) the cut the model typed broke in 5 of 30 runs, and those runs lost more than half their points. A command that makes the same cut by name never broke, and a search that counts only the task's data got every question right whenever the cut held. Given both, the model found every answer in all 15 runs and scored 84 of 90; what it lost, it lost in writing the answers down. A paragraph telling it to answer before moving on did not help (73 of 90). The paper's own method, which moves each batch to a file, also scored 73: in 5 of its 15 runs one batch never reached a file, and in 3 of those the model then cut it from its context too, the slip of section 12 again. It took five runs per arm and seed to see this: one round alone had overstated the gap.
 
-Two questions are open: how little it takes to get the model to look, and how to make what it finds short and clean.
+**And the record shows when the model's word is wrong.** On the Mac (section 14) the same comparison came out the same way: both commands 88 of 90, the paper's method 67, and over both machines the gap holds (p = 0.002). Most of the paper's losses are batches that never reached a file, and six times across the two machines the model's reasoning said such a batch was saved. Only the record of the sandbox's files shows it was not. Given the commands without the method text, the model almost never used them and scored 8 of 90: describing a tool is not the same as telling the model how to use it.
+
+Two questions are open: whether something shorter than the method text gets the model to look, and how to make what it finds short and clean.
 
 ## Words that keep coming up
 

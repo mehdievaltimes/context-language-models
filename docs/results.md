@@ -4,7 +4,7 @@
 
 The record behind the summary in [PAPER_PLAN.md](../PAPER_PLAN.md). The uncut version of this file is in git history at commit `bf63cec`.
 
-**Setup for every run:** Qwen3.5-9B (4-bit, llama.cpp) running the reference CLM agent (commit `4831982`) on small ContextBench tasks, in Docker through Harbor, recorded by `ctxvc`, on one 16 GB Mac. The context budget is 8,192 tokens (limit 7,168). Histories are in `runs/trials/<trial>/ctxvc/`, which is not in the repository.
+**Setup for every run:** Qwen3.5-9B (4-bit, llama.cpp) running the reference CLM agent (commit `4831982`) on small ContextBench tasks, in Docker through Harbor, recorded by `ctxvc`, on one Mac (Apple M4, 24 GB). Section 13 adds a desktop GPU. The context budget is 8,192 tokens (limit 7,168). Histories are in `runs/trials/<trial>/ctxvc/`, which is not in the repository.
 
 ## 1. With the paper's method text
 
@@ -609,3 +609,76 @@ Section 3 on the Mac, without the disk record: 2, 2 and 0, so 4 of 18.
 - **Telling this model where its data is did not help.** The storage line was accurate, the model did not act on it, and its runs ended early more often. The same happened when the guard refused its edits (section 9).
 - **One run per arm and seed was not enough.** Round 1 alone put the editing arm 5 questions ahead of the git arm. Over five rounds the lead is 20 of 90, and one round of the git arm scored anywhere from 7 to 15 of 18.
 - **Limits:** one machine and one model; three task seeds, five runs each; the output limit on one seed. The two arms with both commands were added after the others had run, and ran after them; the paper's method ran five days later still. The p-values are not corrected: for the six comparisons of an option against its first arm, a Bonferroni correction (0.008) leaves none, the arm with both commands against the git arm (p = 0.009) only just missing it. This machine's llama.cpp is newer than the Mac's, so scores differ from the Mac's even for the same arm.
+
+## 14. The same comparison on the Mac: the paper's method, both commands, and the commands without the method text
+
+**In one sentence:** on the Mac, with five runs per arm and seed, git with both commands scored 88 of 90 and the paper's method 67, the same direction as on the desktop GPU (84 and 73), and over both machines 1.07 questions a run apart (p = 0.002); in 6 of the paper's 15 runs a batch never reached a file, three times right after the model's reasoning said it had; given the same commands but not the method text, the model almost never used them and scored 8 of 90.
+
+### The setup
+
+- **Machine:** the Mac of sections 1 to 12 (Apple M4, 24 GB), Docker through Colima, Harbor 0.16.1.
+- **Model:** the same file, Qwen3.5-9B Q4_K_M, served by llama.cpp 1.0.0 (build 12359, commit `b1b770d`) on Metal with `scripts/serve_local.sh`: the server of sections 3 to 12, older than the GPU's, with the same 12,288-token window. Sampling as in section 13: the harness's temperature 0.7 and top-p 0.95, the server's defaults otherwise, a new random seed for every call.
+- **Tasks and settings:** section 12's log triage, seeds 42, 43 and 44, built with `scripts/make_logtriage_tasks.sh` and run with `PREFIX=lt BUDGET=10240 scripts/run_pilot.sh`, with `ctxvc_disk=true` in every arm. All three arms used the image with git (`ctxvc-git:3.12-slim`); section 13's paper arm used `python:3.12-slim`, the same image without git, which that arm does not use.
+- **Three arms:**
+  1. **The paper's method:** ContextBench's `log_triage.md`, as in sections 12 and 13.
+  2. **Git with both commands:** `generic_git_lookup_edit.md` with `ctxvc_git=true ctxvc_lookup=true ctxvc_edit=true`, section 13's best arm.
+  3. **Git with both commands, no method text:** the same three options and no method text. The system prompt still describes the history, `lookup.py` and `ctx.py`, as in arm 2. What is missing is the text that says to cut each batch the turn it arrives, and how to search.
+- **Runs:** each arm and seed five times, one trial at a time, from 21:07 on 1 December to 10:25 on 2 December. Arms 2 and 3 ran first, alternating, in five rounds of the three seeds; arm 1 ran after them, in five rounds. One run of arm 1 had been started first; it was stopped after seven minutes, when the order was changed, and deleted. A run took a median of 10 minutes in arm 1, 10 in arm 2 and 33 in arm 3.
+- **Two runs of arm 3 were cut off by the sandbox:** a command did not return within Harbor's 120 seconds, and Harbor ended the trial before the grader ran (`lt-gitbare-r2-43`, whose last commands were `find / -name "*batch*.txt"` and the like, and `lt-gitbare-r5-42`). Their context snapshots were graded afterwards with the task's own grader (`contextbench.harbor.reward`, the module the task's `test.sh` runs), which on a run it had already graded gives the same result. Both scored 0.
+- **Records:** [trajectories/mac/](../trajectories/mac/), laid out as `rtx3070/`, in folders named `<arm>-r<round>-<seed>`: `lt-paper`, `lt-gitlookupedit` and `lt-gitbare`. To read them: `python3 examples/funnel.py trajectories/mac --csv rows.csv`, then `python3 examples/compare_arms.py rows.csv`. The funnel's score agrees with the grader's on all 45 runs.
+
+### The scores
+
+| Arm | Seed 42 | Seed 43 | Seed 44 | All 15 runs | A run (sd) | Lookups | Counts |
+|---|---|---|---|---|---|---|---|
+| 1. The paper's method | 24 | 22 | 21 | **67 of 90** | 4.5 (2.0) | 36 of 45 | 31 of 45 |
+| 2. Git, both commands | 29 | 29 | 30 | **88 of 90** | 5.9 (0.4) | 44 of 45 | 44 of 45 |
+| 3. Git, both commands, no method text | 3 | 3 | 2 | **8 of 90** | 0.5 (0.7) | 8 of 45 | 0 of 45 |
+
+Every run, rounds 1 to 5 in order:
+
+| Arm | Seed 42 | Seed 43 | Seed 44 |
+|---|---|---|---|
+| 1. The paper's method | 4 6 5 6 3 | 6 5 6 5 0 | 5 0 6 4 6 |
+| 2. Git, both commands | 6 5 6 6 6 | 6 5 6 6 6 | 6 6 6 6 6 |
+| 3. No method text | 0 1 1 1 0 | 1 0 2 0 0 | 0 0 2 0 0 |
+
+| Comparison, in questions a run | Difference | 95% interval | p |
+|---|---|---|---|
+| Both commands against the paper's method | +1.40 | +0.47 to +2.47 | 0.008 |
+| Counts only | +0.87 | +0.33 to +1.47 | 0.020 |
+| Lookups only | +0.53 | +0.07 to +1.07 | 0.113 |
+| No method text against both commands | −5.33 | −5.73 to −4.93 | < 0.001 |
+| Both machines: both commands against the paper's method, within machine and seed | +1.07 | +0.50 to +1.70 | 0.002 |
+
+The two machines side by side:
+
+| | GPU (section 13) | Mac | Both |
+|---|---|---|---|
+| The paper's method | 73 of 90 | 67 of 90 | 140 of 180 |
+| Git, both commands | 84 of 90 | 88 of 90 | 172 of 180 |
+| Paper runs with a batch that never reached a file | 5 of 15 | 6 of 15 | 11 of 30 |
+
+### Where the paper's method lost its points
+
+The disk record holds the sandbox's files at every commit, so each batch can be followed from its arrival (read with a scratch script over the histories, which are not in the repository; the funnel, which reads the files off the commands instead, points to the same six runs). Of the 180 batches in the 15 runs, 10 never had all their lines in a file at any commit, in 6 runs.
+
+- **Three times the model said it had saved one.** In `lt-paper-r1-42`, `lt-paper-r1-44` and `lt-paper-r3-42`, on the turn after a batch arrived the model ran only `echo READY_FOR_NEXT_OP`. Its reasoning said "The batch has been offloaded", "The batch 0007 has been offloaded" and "The batch is now on disk at /tmp/ctx_offload/log-0009.log". No such file was ever on the disk: that run's files are `log-0000.log` to `log-0011.log` without `log-0009.log`. Two steps after the batch arrived, the model's next cut removed it from the context, and each run got one count short (16 for 17, 4 for 6, 16 for 17). It is the slip of section 12's seed 43 and of three runs in section 13.
+- **Twice the batch stayed in the context,** and the model counted over its files only: 3 counts short (`lt-paper-r4-44`, `lt-paper-r5-42`), as in section 13's other two runs.
+- **Once five batches were lost to rollbacks.** In `lt-paper-r2-44` the harness's rollbacks at the context limit removed batches 6, 8, 9, 10 and 11 before the model had saved them. Two questions and one printed answer went with later rollbacks, and the run scored 0 of 6.
+- **One run printed every answer in a malformed tag** (`<<<ANSWER qid=0>>`, `lt-paper-r5-43`, 0 of 6) with all 240 lines in its files, as one run of section 13's answer-first arm did.
+- **The other five:** two answers found and never printed, two lookups printed wrong, one question removed by a rollback.
+
+So 12 of its 23 lost questions trace to batches that were in no file.
+
+### What the other two arms did
+
+- **With both commands, 88 of 90.** Every question arrived and its answer was found. One answer was found and never printed: after the count, the model ran `ctx.py list` and moved on (`lt-gitlookupedit-r2-42`). The funnel finds another printed but in no snapshot the grader read (`lt-gitlookupedit-r2-43`). The history has no rollback in any of the 15 runs.
+- **Without the method text, the model almost never used the commands.** In 15 runs it ran `ctx.py` twice, both in one run, and never ran `lookup.py` or `git`. In every run it made up its own way of saving: files of its own naming (`/tmp/log_batch_N.txt`, `/tmp/logs/batch_N.txt` and others). Its context kept filling: 74 rollbacks in 15 runs, against 9 in the paper's method and none with both commands. 11 of its runs ended before all 18 operations were delivered (7 at the budget wall, 2 at the 60-call cap, 2 on the sandbox error), so 55 of its 90 questions never arrived. Of the 35 that did, it scored 8, all lookups.
+
+### What it means
+
+- **On two machines, the commands did better than the paper's method.** 88 against 67 here and 84 against 73 on the GPU: over both, 1.07 questions a run (p = 0.002). Most of the gap is batches the paper's method never saved. The git history keeps every batch whether the model saves it or not.
+- **The model's word that it saved something is not evidence.** Three times here and three times on the GPU, the model's reasoning said a batch was saved, and the disk record shows it was not. Nothing in the run flagged it. The CLM paper reports the same slip in aggregate: with an instruction to back up, 23% of edits had no backup (its Figure 7). The disk record names the batch and the step.
+- **The commands were used only when the method text said how.** With the method text, the model cut every batch with `ctx.py` and searched with `lookup.py`. With the same commands described only in the system prompt, it ran them twice in 15 runs. For the open question of how little it takes to get the model to look: a paragraph in the system prompt was not enough here; the step-by-step text was.
+- **Limits:** one model; three seeds and five runs per arm and seed on each machine. Here arms 2 and 3 ran before arm 1; on the GPU the paper's arm ran five days after the commands arm. The Mac's llama.cpp is older than the GPU's. The p-values are not corrected for the number of comparisons. The script that follows batches through the disk record is not in the repository, because the histories it reads are not either.

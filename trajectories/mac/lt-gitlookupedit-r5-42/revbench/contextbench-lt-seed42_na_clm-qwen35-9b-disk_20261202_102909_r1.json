@@ -1,0 +1,65 @@
+{
+  "binary": "contextbench/lt-seed42",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b-disk",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 26,
+  "reasoning_used": 26,
+  "hints": 0,
+  "wall_time": 368.4,
+  "last_message": "Got the answer: 17 WARN lines from worker service. Now I need to output the ANSWER block and then mark the task complete since there are 0 operations remaining.",
+  "tokens": {
+    "input_tokens": 132507,
+    "cached_input_tokens": 110792,
+    "output_tokens": 2263,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 134770
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": true,
+    "additional_info": {
+      "score": 1.0,
+      "max": 1.0,
+      "matched": 6.0,
+      "total": 6.0,
+      "n_answered": 6.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed42_na_clm-qwen35-9b-disk_20261202_102909_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed42_na_clm-qwen35-9b-disk_20261202_102909_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "3fd0dc92dc4a5517a998b34f993be6a933f7bc87",
+    "branch": "main",
+    "verified": true,
+    "events": 112,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true,
+      "ctxvc_lookup": true,
+      "ctxvc_edit": true,
+      "ctxvc_disk": true
+    }
+  }
+}

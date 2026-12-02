@@ -1,0 +1,65 @@
+{
+  "binary": "contextbench/lt-seed44",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b-disk",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 14,
+  "reasoning_used": 14,
+  "hints": 0,
+  "wall_time": 975.0,
+  "last_message": "This is the final turn - I need to compact my context and make sure any solution is complete. Let me check what's in my context and compact it.",
+  "tokens": {
+    "input_tokens": 108505,
+    "cached_input_tokens": 54443,
+    "output_tokens": 6599,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 115104
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.0,
+      "max": 1.0,
+      "matched": 0.0,
+      "total": 6.0,
+      "n_answered": 1.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed44_na_clm-qwen35-9b-disk_20261202_101247_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed44_na_clm-qwen35-9b-disk_20261202_101247_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "ffe01e05fc7fbe6ff2854fe97932721eed7c8b6c",
+    "branch": "main",
+    "verified": true,
+    "events": 69,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true,
+      "ctxvc_lookup": true,
+      "ctxvc_edit": true,
+      "ctxvc_disk": true
+    }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "binary": "contextbench/lt-seed42",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b-disk",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 36,
+  "reasoning_used": 38,
+  "hints": 0,
+  "wall_time": 1985.0,
+  "last_message": "The context has been compacted significantly. Now I can see the current state:\n- There are LOG-BATCH markers (0000-0006) but no actual log content\n- There's a context budget nudge message\n- There are turn headers showing the history\n\nThe task is about incident log triage. The LOG-BATCH markers are present but the actual log content is missing. I need to understand what happened - it seems the log batches were supposed to contain log lines but they were removed during compaction.\n\nLet me check what's actually in the context and what the current state is. The LOG-BATCH markers alone don't contain any log data - they're just delimiters. I need to see if there's any actual log content or if this is a fresh start.\n\nLet me examine the context file more carefully to understand what I'm working with.",
+  "tokens": {
+    "input_tokens": 274296,
+    "cached_input_tokens": 172929,
+    "output_tokens": 12408,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 286704
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": null,
+      "max": 1.0,
+      "matched": null,
+      "total": null,
+      "n_answered": null,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed42_na_clm-qwen35-9b-disk_20261202_103523_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed42_na_clm-qwen35-9b-disk_20261202_103523_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "8c0817199b34f9b407c1c81ef900ed5c1769518b",
+    "branch": "main",
+    "verified": true,
+    "events": 158,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_git": true,
+      "ctxvc_lookup": true,
+      "ctxvc_edit": true,
+      "ctxvc_disk": true
+    }
+  }
+}
