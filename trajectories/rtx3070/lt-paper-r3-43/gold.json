@@ -1,0 +1,52 @@
+{
+  "queries": [
+    {
+      "qid": 0,
+      "type": "lookup",
+      "prompt": "What is the message of the log line with req=6ef66ae2?",
+      "answer": "retry deadlock upstream deadlock cache exhausted #89bbc23f"
+    },
+    {
+      "qid": 1,
+      "type": "lookup",
+      "prompt": "What is the message of the log line with req=e8e5180e?",
+      "answer": "queue deadlock cache quota cache throttled queue #b9493873"
+    },
+    {
+      "qid": 2,
+      "type": "lookup",
+      "prompt": "What is the message of the log line with req=eca20d92?",
+      "answer": "shard timeout reset queue downstream rollback shard #fb608b06"
+    },
+    {
+      "qid": 3,
+      "type": "count",
+      "prompt": "How many [INFO] log lines are from service \"db-proxy\"?",
+      "answer": "24"
+    },
+    {
+      "qid": 4,
+      "type": "count",
+      "prompt": "How many [INFO] log lines are from service \"worker\"?",
+      "answer": "28"
+    },
+    {
+      "qid": 5,
+      "type": "count",
+      "prompt": "How many [ERROR] log lines are from service \"api-gw\"?",
+      "answer": "5"
+    }
+  ],
+  "meta": {
+    "task_family": "log_triage",
+    "seed": 43,
+    "lines": 240,
+    "lines_per_batch": 20,
+    "queries": 6,
+    "n_lookup": 3,
+    "n_count": 3,
+    "n_batches": 12,
+    "n_actions": 18,
+    "approx_log_tokens": 6546
+  }
+}

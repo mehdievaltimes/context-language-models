@@ -1,0 +1,62 @@
+{
+  "binary": "contextbench/lt-seed44",
+  "tier": "na",
+  "agent": "clm",
+  "agent_label": "clm-qwen35-9b-disk",
+  "model": "openai/qwen3.5-9b",
+  "effort": null,
+  "tools": [
+    "bash"
+  ],
+  "problem_type": "contextbench",
+  "max_steps": 60,
+  "rounds": 1,
+  "round_num": 1,
+  "early_stop": false,
+  "steps_used": 27,
+  "reasoning_used": 33,
+  "hints": 0,
+  "wall_time": 126.2,
+  "last_message": "The task says there are 0 operations remaining after this query, and I've now answered query 5. I need to submit the final output. Let me run the submit command.",
+  "tokens": {
+    "input_tokens": 197997,
+    "cached_input_tokens": 176994,
+    "output_tokens": 4960,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 202957
+  },
+  "cost_usd": 0.0,
+  "result": {
+    "correct": false,
+    "additional_info": {
+      "score": 0.6666666666666666,
+      "max": 1.0,
+      "matched": 4.0,
+      "total": 6.0,
+      "n_answered": 6.0,
+      "grader": "ContextBench process grader: ANSWER blocks in the context snapshots"
+    }
+  },
+  "result_file": "data/contextbench-lt-seed44_na_clm-qwen35-9b-disk_20261202_033818_r1.json",
+  "reasoning_file": "data/contextbench-lt-seed44_na_clm-qwen35-9b-disk_20261202_033818_r1_reasoning.jsonl",
+  "ctxvc": {
+    "head": "5bc12437b058899e19bd3756520c10ce57509173",
+    "branch": "main",
+    "verified": true,
+    "events": 128,
+    "harness": "facebookresearch/context-language-models@4831982",
+    "context_budget_tokens": 10240,
+    "kwargs": {
+      "context_budget_tokens": 10240,
+      "context_budget_reserve_tokens": 1024,
+      "max_tokens": 2048,
+      "skill": "none",
+      "nudge_ratios": "0.25,0.5,0.75",
+      "persistent_nudge_ratio": "adaptive",
+      "max_num_retry_on_limit": 6,
+      "retry_edit_margin_tokens": 1024,
+      "lm_call_cap": 60,
+      "ctxvc_disk": true
+    }
+  }
+}
