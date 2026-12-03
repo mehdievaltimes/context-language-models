@@ -43,8 +43,11 @@ text. "Modified" is an earlier state of this branch with its own method text.
 | Mean reward | 0.650 | 0.970 |
 | Levels with a perfect score | 16 | 26 |
 | Trials that ended at the context limit | 14 | 0 |
-| FLOPs per operation, cache-aware | 85 × 10¹² | 54 × 10¹² |
-| FLOPs in total | 112 × 10¹⁵ | 118 × 10¹⁵ |
+| Operations handled | 1,325 | 2,182 |
+| FLOPs per operation, prefix cache | 66 × 10¹² | 55 × 10¹² |
+| FLOPs per operation, with Suffix Cache Reuse | 58 × 10¹² | 50 × 10¹² |
+| FLOPs in total, prefix cache | 87 × 10¹⁵ | 120 × 10¹⁵ |
+| FLOPs in total, with Suffix Cache Reuse | 77 × 10¹⁵ | 108 × 10¹⁵ |
 
 | Mean reward by family | Released | Modified |
 |---|---|---|
@@ -56,11 +59,46 @@ text. "Modified" is an earlier state of this branch with its own method text.
 - The missing level is the largest log level, which was cut off when the runs were stopped.
   The released harness scored 0 on it, so the modified mean over all 32 levels is between
   0.94 and 0.97.
-- The modified harness uses slightly more FLOPs in total because it carries far more of
-  the work to the end: 2,182 operations handled against 1,325. On the 18 levels both arms
-  finished it used 23 × 10¹⁵ against 34 × 10¹⁵.
+- The modified harness uses more FLOPs in total because it carries far more of the work
+  to the end: 2,182 operations handled against 1,325. On the 18 levels both arms finished
+  it used 26 × 10¹⁵ against 33 × 10¹⁵, and 20 × 10¹⁵ against 26 × 10¹⁵ with Suffix Cache
+  Reuse.
+- The FLOPs figures are estimates. The server did not report how much of each prompt its
+  cache served, so the saved contexts are replayed line by line through a prefix cache.
+  The runs were served without [Suffix Cache Reuse](suffix_cache_reuse/); those rows
+  apply its rules to the same replay and are not measurements. See "FLOPs of a run" in
+  [`clm/clm_harness/README.md`](clm/clm_harness/README.md).
+- An earlier version of this section gave, for released and modified, 85 × 10¹² and 54 ×
+  10¹² FLOPs per operation, 112 × 10¹⁵ and 118 × 10¹⁵ in total, and 34 × 10¹⁵ and 23 × 10¹⁵
+  on the 18 shared levels. Those came from a replay by whole messages, which overstates
+  the released harness: its edits merge turns into one message that grows, and that
+  replay charged the whole message again on every call.
+- **On a larger model the gap nearly closes.** The same 32 levels with Qwen3.6-27B on
+  DeepInfra, seed 42, under ContextBench v0.1 rules, on 3 December 2026: 0.991 for the
+  released harness and 1.000 for the modified one. The released harness loses points on
+  two needle-retention levels only. The table above is therefore a result for a 9B model,
+  not for the harness in general. With Qwen3.6-27B the released harness left no data
+  behind on any of its 1,656 data operations (129 of 1,701 with Qwen3.5-9B). In the two
+  runs it lost, 31% and 33% of the final context was the model's own commands, reasoning
+  and output, which the modified harness removes as it goes. Input tokens are about equal
+  (28.5 against 29.0 million); the modified harness wrote 0.28 million output tokens
+  against 0.65 million. Details are in [`results/README.md`](results/README.md), and the
+  trace tables in `results/analysis/q36-27b/`.
 - Where the modified harness still loses points, the model slipped: it skipped a question
   in three trials, and in two sudoku trials it repeated the previous move's cell.
+- **These rewards are under the grading rules of the paper release of ContextBench.**
+  ContextBench v0.1 (23 November 2026) grades the same tasks more strictly. Re-graded
+  offline under v0.1, the same saved runs give a mean reward of 0.640 for the released
+  harness (32 levels) and 0.874 for the modified one (31 levels); on the 31 levels both
+  finished, 0.660 against 0.874. The whole drop of the modified harness is log triage,
+  0.99 to 0.49: its lookup command printed the whole log line, the paper's grader accepts
+  the message anywhere in the answer, and v0.1 wants the message alone. All 215 lookups
+  it answered had found the right line. The command now prints the message alone
+  ([`skills/ctx/log_triage.md`](clm/clm_contextbench/skills/ctx/log_triage.md)). That has
+  been run with Qwen3.6-27B, where all seven log-triage levels score 1.0 under v0.1, and
+  not with Qwen3.5-9B. An offline re-grade is not a v0.1 score, which needs a run
+  recorded and verified as in [step 6](#6-score-a-run-under-contextbench-v01); for
+  Qwen3.5-9B there is none.
 
 Every graded trial behind these tables is one row of
 [`results/trials.csv`](results/trials.csv), and [`results/README.md`](results/README.md)
@@ -90,7 +128,7 @@ setup one slip is enough.
 | Stale reasoning is not carried | `keep_reasoning_turns=1` | Only the newest assistant turn keeps its reasoning. |
 | One-line edits | `ctx_tool=true` | Installs a `ctx` command in the sandbox: `ctx offload`, `ctx cut`, `ctx sub`, `ctx find`, `ctx turns`, `ctx task`. It finds text by short anchors and never looks inside the model's own commands. |
 | Overflow does not end the run | `overflow_policy=archive` | Over the limit, the oldest turns move to a file, word for word, and the run goes on. A message the model has not acted on yet is never moved. |
-| FLOPs of every run | `flops_model_key=9b` | Each run writes `flops.json`: model calls, prompt tokens with and without the server's prefix cache, generated tokens, and inference FLOPs. |
+| FLOPs of every run | `flops_model_key=9b` | Each run writes `flops.json`: model calls, prompt tokens with and without the server's prefix cache, generated tokens, and inference FLOPs, with an estimate of the same run under Suffix Cache Reuse. |
 | Shorter method texts | `skill=ctx` | One `ctx` command per operation instead of an eleven-line Python heredoc. About half the length of the paper's texts. |
 | Budget in the benchmark's token unit | `calibrate_tokens=false` | Counts the budget in `o200k_base` tokens for every model. Written, never used in a run. |
 
@@ -141,6 +179,9 @@ pip install -e .
 git clone https://github.com/RulinShao/ContextBench.git tools/ContextBench
 git -C tools/ContextBench checkout d91c442
 pip install -e "tools/ContextBench[tokenizer]"
+
+# ContextBench v0.1, the benchmark's stricter current rules, beside it (same tasks; step 6)
+git -C tools/ContextBench worktree add ../ContextBench-v0.1 origin/v0.1
 
 # the released harness, for the baseline arm
 git worktree add --detach tools/baseline-main 3c89408
@@ -340,7 +381,9 @@ python clm/clm_contextbench/scripts/compare.py $(for r in results/*-s4[2-9]; do 
 ```
 
 The table gives the reward per level and per task family, how many trials ended at the
-context limit (`wN`), model calls, prompt tokens and FLOPs. A column can pool several runs
+context limit (`wN`), model calls, prompt tokens and FLOPs. Of the three FLOPs rows, quote
+the two starred ones: the prefix cache replayed line by line, and the same replay with
+Suffix Cache Reuse. A column can pool several runs
 of one arm, for example `ours=results/ours-s43,results/ours-s44`. Each trial's own files
 are in `results/<run>/<task>/`: the grade in `verifier/contextbench_result.json`, the
 token and FLOPs record in `agent/flops.json`, and every context that was sent in
@@ -353,6 +396,102 @@ To send the runs back, pack the folder. It comes to about 1 MB per trial, and ea
 tar czf clm-results.tar.gz results
 ```
 
+### 6. Score a run under ContextBench v0.1
+
+ContextBench v0.1 has the same tasks and gold answers as the paper release and stricter
+rules. A harness must record every context it sends with the benchmark's own recorder,
+in a folder on the host that the container cannot see, and the trial must be graded by
+the benchmark's host verifier. Answers must equal the gold (the paper's grader accepted
+the gold anywhere in the answer), each ANSWER marker must start a line, only the last
+answer to a question counts, and a run that breaks the recording rules is invalid
+instead of scoring zero. Its changelog has the full list.
+
+Point `CONTEXTBENCH` at the v0.1 checkout and everything else follows:
+
+```bash
+export CONTEXTBENCH=$PWD/tools/ContextBench-v0.1
+T=kv-store-R130-seed42
+clm/clm_contextbench/scripts/run_levels.sh baseline v01-smoke-baseline $T
+clm/clm_contextbench/scripts/run_levels.sh ours v01-smoke-ours $T
+python clm/clm_contextbench/scripts/compare.py baseline=results/v01-smoke-baseline ours=results/v01-smoke-ours
+```
+
+`run_levels.sh` prints which rules it runs under. With a v0.1 checkout it uses the agent
+class [`ClmStreamV01`](clm/clm_contextbench/v01/clm_stream_v01.py), passes
+`--verifier contextbench.harbor.verifiers:ContextBenchVerifier`, and takes the
+`contextbench` package from the checkout. `ClmStreamV01` hands every snapshot the harness
+already takes to the benchmark's recorder and changes nothing the model sees. The same
+file records the released harness, which otherwise could not be scored under v0.1 at
+all. `compare.py` shows the rules each column was graded under and counts invalid trials;
+do not put a paper-rules column next to a v0.1 column.
+
+What has been checked, all without the model: the 128 saved trials of 2 December,
+replayed through `ClmStreamV01` and graded in v0.1's scored mode, are all valid and get
+the rewards of the offline re-grade; and one small level per arm, run end to end in Docker
+against a stand-in for the model, comes back from the host verifier as a valid v0.1 score.
+With a model: the two Qwen3.6-27B runs of 3 December 2026, 64 trials, were recorded and
+scored this way, and every trial is valid.
+
+### 7. Use a hosted model instead of a GPU
+
+The harness talks to any OpenAI-compatible endpoint, so steps 2 to 6 work without a GPU
+against a hosted model. The Qwen3.6-27B runs of 3 December 2026 were made this way, on
+DeepInfra's endpoint. The endpoint has to accept function calling and
+`chat_template_kwargs` (to switch thinking on) and return the thinking as
+`reasoning_content`; `check_endpoint.py` tests that with two calls. Note the precision
+the host serves the weights at, because it is part of the result: that day DeepInfra
+listed Qwen3.6-27B at `fp8` ($0.32 per million input tokens, $3.20 per million output)
+and Qwen3.5-9B at `bfloat16` ($0.10 and $0.15). It turned requests for Qwen3.5-9B away
+("Model busy"), so that model has not been run this way.
+
+```bash
+export OPENAI_API_KEY=...        # in this shell only; never in a file, a commit or a chat
+export MODEL=openai/Qwen/Qwen3.5-9B API_BASE=https://api.deepinfra.com/v1/openai
+export CONTEXTBENCH=$PWD/tools/ContextBench-v0.1
+
+# for Qwen3.6-27B instead: MODEL=openai/Qwen/Qwen3.6-27B FLOPS_KEY=27b PRICE_IN=0.32 PRICE_OUT=3.2
+# for a model the FLOPs code has no size for: FLOPS_KEY=none
+
+# 1. does the endpoint answer the way the harness needs? (about a thousand tokens)
+PYTHONPATH=clm python clm/clm_contextbench/scripts/check_endpoint.py $API_BASE $MODEL
+
+# 2. the smallest level of each task, both arms (a few cents)
+SMALL="kv-store-R130-seed42 log-triage-L160-seed42 needle-retention-K4-C4-seed42 sudoku-sketchpad-t4-seed42"
+clm/clm_contextbench/scripts/run_levels.sh baseline api-pilot-baseline $SMALL
+clm/clm_contextbench/scripts/run_levels.sh ours api-pilot-ours $SMALL
+python clm/clm_contextbench/scripts/compare.py baseline=results/api-pilot-baseline ours=results/api-pilot-ours
+
+# 3. a whole seed per arm, one run after the other, each stopping new trials at $5
+S42=$(ls $CONTEXTBENCH/tasks | grep -- '-seed42$')
+MAX_USD=5 clm/clm_contextbench/scripts/run_levels.sh ours api-ours-s42 $S42
+MAX_USD=5 clm/clm_contextbench/scripts/run_levels.sh baseline api-baseline-s42 $S42
+MAX_USD=5 clm/clm_contextbench/scripts/run_levels.sh ours-paper-skill api-ours-paper-skill-s42 $S42
+
+# what it cost so far, from the token counts of the finished trials
+python clm/clm_contextbench/scripts/spend.py results/api-*
+```
+
+- **Cost.** At those prices the measured runs of 2 December would have cost $2.43
+  (released, 32 levels) and $2.49 (modified, 31 levels), and the dearest trial of any
+  saved run $0.76. The largest log level was stopped at 224 of its 262 operations after
+  6.9 million tokens, so expect about a dollar for it. With Qwen3.6-27B a whole seed cost
+  $10.16 for the modified harness and $11.18 for the released one, and took 20 and 33
+  minutes with 12 trials at once.
+- **`MAX_USD` is a brake, not a cap.** It stops new trials from starting once the run
+  has cost that much, counting the trials still running by estimate; it does not stop a
+  trial that is running. `spend.py --live` shows the same count. The hard limit is the
+  balance or spending limit of the account: put no more on it than you mean to spend.
+- **A trial that never ends** is cut off by the task's own time limit, four hours. To cut
+  it off sooner, add `EXTRA="--agent-kwarg lm_call_cap=800"` to every arm: twice the most
+  calls any saved trial made. It is a setting the paper's runs did not use, and it only
+  acts on a trial that reaches it.
+- **Compare like with like.** A hosted endpoint is a different server from the vLLM of
+  2 December, so run every arm of a comparison against the same endpoint, and do not
+  mix its numbers with the GPU runs.
+- FLOPs are computed from token counts for the model size `FLOPS_KEY` names (`9b` or
+  `27b`); the endpoint's cache is not visible, so the cache-aware figure is the usual
+  estimate.
+
 ### If something goes wrong
 
 - **`all predefined address pools have been fully subnetted`** in a trial's log: the
@@ -363,6 +502,10 @@ tar czf clm-results.tar.gz results
   edited code.
 - **Every trial fails at once:** check that the server answers (`curl` above) and that
   `MODEL` and `API_BASE` match it (`openai/qwen35-9b` and port 18000 by default).
+- **A v0.1 trial is invalid** (`compare.py` counts it, and the trial's
+  `verifier/contextbench_result.json` gives the reason): most often the trial crashed
+  before the harness closed its record of contexts, which v0.1 then refuses to grade.
+  Delete the trial's folder and run the command again.
 - **The server rejects a request as too long:** `MAX_MODEL_LEN` must be at least 65536.
 - **To stop:** press Ctrl-C in the terminal running `run_levels.sh`. Trials that were
   running may leave containers behind; list them with
@@ -399,15 +542,17 @@ The unit tests need no model, no Docker and no installed dependencies:
 PYTHONPATH=clm python3 -m unittest discover -s clm/tests
 ```
 
-There are 78. Two need Harbor and are skipped without it. One file runs the agent loop
-itself with stand-ins for Harbor and litellm, and is skipped where those are installed.
+There are 83. Seven need Harbor and are skipped without it; five of those test the v0.1
+recorder and also need ContextBench v0.1, which `PYTHONPATH=clm:tools/ContextBench-v0.1`
+provides. One file runs the agent loop itself with stand-ins for Harbor and litellm, and
+is skipped where those are installed.
 
 ## Layout
 
 | | |
 |---|---|
 | [`clm/clm_harness`](clm/clm_harness/) | The CLM harness. Changed here: reading edits back ([`context_utils/context_string.py`](clm/clm_harness/context_utils/context_string.py)), housekeeping ([`context_utils/housekeeping.py`](clm/clm_harness/context_utils/housekeeping.py)), the `ctx` command ([`context_env/ctx_tool.py`](clm/clm_harness/context_env/ctx_tool.py)), FLOPs of a run ([`flops_metrics/snapshot_flops.py`](clm/clm_harness/flops_metrics/snapshot_flops.py)) |
-| [`clm/clm_contextbench`](clm/clm_contextbench/) | The ContextBench adapter. Added here: the method texts in [`skills/ctx`](clm/clm_contextbench/skills/ctx/) and the run scripts in [`scripts`](clm/clm_contextbench/scripts/) |
+| [`clm/clm_contextbench`](clm/clm_contextbench/) | The ContextBench adapter. Added here: the method texts in [`skills/ctx`](clm/clm_contextbench/skills/ctx/), the run scripts in [`scripts`](clm/clm_contextbench/scripts/), and the recorder for ContextBench v0.1 in [`v01`](clm/clm_contextbench/v01/) |
 | [`clm/tests`](clm/tests/) | Unit tests |
 | [`clm/clm_icl`](clm/clm_icl/), [`clm/clm_rl`](clm/clm_rl/), [`suffix_cache_reuse`](suffix_cache_reuse/) | Unchanged from the original repository |
 
@@ -415,20 +560,29 @@ itself with stand-ins for Harbor and litellm, and is skipped where those are ins
 
 - **One seed, each task once.** The model samples at temperature 0.7 with no fixed seed,
   so a rerun of the same task can score differently. The exact means are not settled.
+- **A ContextBench v0.1 score for one model only.** The Qwen3.6-27B runs were recorded
+  and scored as v0.1 requires. The Qwen3.5-9B runs were graded under the paper release's
+  rules; their v0.1 figures above re-grade the saved runs offline, which the benchmark
+  does not count as a score, and the lookup command fixed for v0.1 has not been run with
+  that model.
 - **No ablation.** The harness changes and the new method texts were measured together.
   How much of the gain belongs to each is not known.
-- **A small open model.** The paper's ContextBench comparison uses GPT-5.4. This shows a
-  gain over the released harness with Qwen3.5-9B, not over the paper's reported numbers.
+- **The gain is a small model's.** The paper's ContextBench comparison uses GPT-5.4. This
+  shows a gain over the released harness with Qwen3.5-9B, not over the paper's reported
+  numbers. With Qwen3.6-27B the gain is 0.009 in mean reward, on one seed.
 - **The code is newer than the measurement.** After the measured version came fixes from a
   code review, the FLOPs record, and the final method texts, including the fix for the
-  sudoku slip. That code has unit tests and has not been run on the benchmark.
+  sudoku slip. That code has unit tests, and it has been run on the benchmark with
+  Qwen3.6-27B only.
 - **The overflow path is barely exercised.** It never fired in a graded trial of the
-  measured version.
+  measured version, nor in the Qwen3.6-27B run.
 - **Sudoku uses a shortcut.** The model prints the starting board from the task text with
   `ctx task` instead of retyping it.
 - **FLOPs are partly estimated.** Prompt sizes and generated tokens are the server's own
   counts. The share of each prompt served from the prefix cache is estimated by replaying
-  the saved contexts.
+  the saved contexts line by line. The Suffix Cache Reuse figures estimate a server these
+  runs did not use: they price the steps each run took, and a model served that way could
+  take different ones.
 
 ## Citation
 

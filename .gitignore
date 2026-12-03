@@ -7,5 +7,6 @@ clm_icl_runs/
 results/*
 !results/README.md
 !results/trials.csv
+!results/trials-*.csv
 .env
 tools/
