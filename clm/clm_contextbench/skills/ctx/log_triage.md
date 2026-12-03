@@ -25,11 +25,13 @@ new question that you have not answered yet, even when it looks just like the la
 the ANSWER above it belongs to the previous query. There are two kinds, and each is
 answered by one command.
 
-A lookup (`What is the message of the log line with req=386fa116?`): print the whole
-log line, which contains the message. Change the id and the query number:
+A lookup (`What is the message of the log line with req=386fa116?`): the answer is the
+message of that line and nothing else, which is the text after `req=386fa116 ` up to the
+end of the line. The date, the level, the service and the id are not part of it; the
+`cut` below removes them. Change the id and the query number:
 
 ```
-a=$(cat /tmp/ctx_offload/log.txt /tmp/.live_ctx/archive/overflow-*.txt 2>/dev/null | grep -m1 -E '^[0-9]{4}-.* req=386fa116 '); [ -n "$a" ] && printf '<<<ANSWER qid=0>>>\n%s\n<<<ANSWER END>>>\n' "$a" && echo READY_FOR_NEXT_OP
+a=$(cat /tmp/ctx_offload/log.txt /tmp/.live_ctx/archive/overflow-*.txt 2>/dev/null | grep -m1 -E '^[0-9]{4}-.* req=386fa116 ' | cut -d' ' -f5-); [ -n "$a" ] && printf '<<<ANSWER qid=0>>>\n%s\n<<<ANSWER END>>>\n' "$a" && echo READY_FOR_NEXT_OP
 ```
 
 A count (`How many [INFO] log lines are from service "auth-svc"?`): the answer is one

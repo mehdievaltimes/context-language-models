@@ -47,6 +47,26 @@ OPENAI_API_KEY=EMPTY harbor trials start -p cb_tasks/kv-store-R1000-seed42 -e do
 A step-by-step guide to running the released harness against this branch's, with the
 scripts in [`scripts/`](scripts/), is in the [repository README](../../README.md#run-the-comparison).
 
+### Under ContextBench v0.1
+
+The command above is for the paper release of ContextBench. v0.1 grades only contexts that
+were recorded with its own recorder into `<trial>/contextbench_harness/` on the host, and
+only through its host verifier, so a `ClmStream` trial is invalid there ("the harness
+recorded no snapshots"). [`v01/clm_stream_v01.py`](v01/clm_stream_v01.py) has
+`ClmStreamV01`, a `ClmStream` that also hands each of `ClmAgent`'s snapshots to that
+recorder: `agent` (a context about to be sent) as `sent`, `turn` and `final` under their
+own names. It changes nothing the model sees. With the v0.1 checkout, this package and
+the `v01` folder on `PYTHONPATH`:
+
+```bash
+harbor trials start -p <ContextBench v0.1>/tasks/kv-store-R1000-seed42 -e docker \
+    -a clm_stream_v01:ClmStreamV01 -m openai/qwen36-27b \
+    --agent-kwarg api_base=http://localhost:8000/v1 \
+    --verifier contextbench.harbor.verifiers:ContextBenchVerifier
+```
+
+`scripts/run_levels.sh` does this by itself when `CONTEXTBENCH` is a v0.1 checkout.
+
 ## Settings of the paper's runs
 
 `ClmStream` starts from `PAPER_KWARGS`, the settings of the paper's CLM runs on ContextBench.
@@ -128,7 +148,8 @@ The trial's `agent/` directory holds `ClmAgent`'s usual outputs (`trajectory.jso
 `usage.json`, `timing.json`, `trajectory.ctx.json`) and:
 
 - `context_snapshots/turn-NNNN.json`: `ClmAgent`'s per-call snapshots of the context sent to
-  the model. ContextBench's verifier grades these.
+  the model. The paper release of ContextBench grades these; v0.1 grades the copies
+  `ClmStreamV01` records in `<trial>/contextbench_harness/` instead.
 - `interactive_stream.json`: ops delivered and total, `terminated_by`, refusals, and which
   command released each op.
 - `clm_stream.json`: the skill (name, path, sha16), the sha16 of the full instruction, and the
