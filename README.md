@@ -13,6 +13,8 @@ Suffix Cache Reuse) read the
 those parts of the repository are unchanged here.
 
 **Status: preliminary.** One seed, one small model, no ablation yet. See [Limits](#limits).
+If you have GPU time to give, [step 4](#4-run-most-needed-first) lists the runs that are
+missing, most needed first, with a schedule for a two-hour session.
 
 ## Background
 
@@ -101,15 +103,29 @@ Everything except the first row is off unless the setting is passed. The details
 
 This runs the released harness against the modified one on the same model and tasks. It
 was last run on 2 December 2026 on one H100 with the versions named below. The two shell
-scripts are tidied copies of the ones used then: they have been dry-run, not run end to
-end, and nothing has been run on an H200.
+scripts are tidied copies of the ones used then. `run_levels.sh` has since been run end to
+end only with a stand-in for the model and no GPU: thirteen small trials over all six arms,
+with runs going side by side. `serve_vllm.sh` has not been run, and nothing has
+been run on an H200.
 
 ### What you need
 
-- Linux with one NVIDIA GPU that has about 45 GB free. One GPU is enough.
-- Docker that your user can run without `sudo` (`docker ps` works).
-- Python 3.12, `git`, `flock` and about 40 GB of disk (19 GB of it model weights).
+- Linux with one NVIDIA GPU that has about 45 GB free. One GPU is enough; a second one
+  doubles what a session gets through.
+- Docker that your user can run without `sudo` (`docker ps` works). The trials run in
+  Docker containers, so a cluster that only offers Singularity will not do as it is.
+- Python 3.12, `git`, `flock`, `tmux` and about 40 GB of disk (19 GB of it model weights).
 - Access to Hugging Face, PyPI, Docker Hub and GitHub.
+
+Step 1 needs no GPU. If your GPU time is limited, do it before the session starts, on the
+same machine or on a disk it shares, and fetch the model and the trials' container image
+then too, so the session does not open with a 19 GB download (these two commands have not
+been run here; the model was fetched by the server's first start):
+
+```bash
+tools/vllm-venv/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen3.5-9B')"
+docker pull python:3.12-slim
+```
 
 ### 1. Set up (once)
 
@@ -151,9 +167,19 @@ come up. It is ready when this prints the model name:
 curl -s http://127.0.0.1:18000/v1/models
 ```
 
+With a second GPU, start a second server on its own port once the first one answers, so
+the model is downloaded only once:
+
+```bash
+VLLM=tools/vllm-venv/bin/vllm clm/clm_contextbench/scripts/serve_vllm.sh 1 18001  # GPU 1, port 18001
+```
+
 The script reserves 30% of the card, which is 42 GB of an H200. vLLM's own default is 90%
-of the card whatever the model needs; do not use that on a machine other people share. See
-the top of [`serve_vllm.sh`](clm/clm_contextbench/scripts/serve_vllm.sh) for the settings.
+of the card whatever the model needs; do not use that on a machine other people share. If
+the card is yours alone for the session, put `GPU_MEMORY_FRACTION=0.55` in front of the
+command: that is 78 GB of an H200, close to the 73 GB the timings in step 4 were measured
+with, and the 30% setting has not been run. See the top of
+[`serve_vllm.sh`](clm/clm_contextbench/scripts/serve_vllm.sh) for the settings.
 
 ### 3. Check the pipeline on one small task
 
@@ -169,62 +195,168 @@ python clm/clm_contextbench/scripts/compare.py baseline=results/smoke-baseline o
 Each trial takes a minute or two and should score close to 1.0. If one says `FAILED`, its
 console output is in `results/<run>/_logs/<task>.log`.
 
-### 4. Run the comparison
+### 4. Run, most needed first
 
-One seed is 32 tasks per arm. Run it inside `tmux`.
+One run is one arm on the 32 tasks of one seed. Seeds 42 to 49 exist. The arms:
+
+| Arm | Harness | Method text | `ctx` command | Housekeeping | Overflow to disk |
+|---|---|---|---|---|---|
+| `baseline` | released | paper's | | | |
+| `ours-roundtrip-only` | this branch | paper's | | | |
+| `ours-paper-skill` | this branch | paper's | on | on | on |
+| `ours-no-housekeeping` | this branch | `ctx` | on | | |
+| `ours-no-overflow` | this branch | `ctx` | on | on | |
+| `ours` | this branch | `ctx` | on | on | on |
+
+Housekeeping is `keep_edit_turns=1` with `keep_reasoning_turns=1`, and overflow to disk is
+`overflow_policy=archive`; see [What changed](#what-changed). Only `baseline` and an
+earlier state of `ours` have been run with the model.
+
+What the result above is missing, in the order to run it:
+
+| Run | Arm | Seed | What it settles |
+|---|---|---|---|
+| A1 | `ours` | 42 | The code on this branch has never been run on the benchmark: the 0.970 above comes from an earlier state of it. It is compared with the baseline run of 2 December. |
+| A2 | `ours-paper-skill` | 42 | The first ablation: how much of the gain is left with the paper's method text. |
+| B1 | `ours` | 43 | A second seed. |
+| B2 | `baseline` | 43 | A second seed. Only 12 of its 32 levels were graded before the runs were stopped. |
+| A3 | `ours-roundtrip-only` | 42 | What the always-on change does by itself. With A1 and A2 it splits the gain into three steps. |
+| A4 | `ours-no-housekeeping` | 42 | Whether the `ctx` text and command are enough without the harness's housekeeping. |
+| B3, B4 | `ours`, `baseline` | 44 | A third seed. |
+| A5 | `ours-no-overflow` | 42 | Whether moving turns to disk matters. If it never fires in A1 (`n_overflow_pageouts` in each trial's `agent/usage.json`), this is only a repeat of A1. |
+| A6 | `baseline` | 42 | A repeat of the 2 December baseline on this machine: how much the score moves between two runs of the same tasks. |
+
+The A runs are all on seed 42 and the B runs on other seeds, because two runs can only go
+side by side on different seeds: the launcher never runs two trials of the same task at
+once, so the second run would wait for the first.
+
+**How long a run takes.** Measured on 2 December on one H100, with 12 to 18 trials at
+once: the 32 trials of a run add up to about 125 minutes, the longest ordinary one takes
+12 to 14 minutes, and a run is done in about 18. The largest log level
+(`log-triage-L12800`) is the exception. Under the modified harness it was still going
+after 27 minutes when the runs were stopped. The commands below keep it out of the queues
+and give it a window of its own, so it cannot hold a queue up. Nothing has been timed on
+an H200, and the four ablation arms have not been timed at all. `ours-paper-skill` may
+take longer than 18 minutes, because trials that used to end at the context limit now go
+on.
+
+**The commands.** Open one `tmux` window per block. Every window starts with these lines:
 
 ```bash
-for SEED in 42 43 44; do
-  TASKS=$(ls tools/ContextBench/tasks | grep -- "-seed$SEED\$")
-  clm/clm_contextbench/scripts/run_levels.sh baseline baseline-s$SEED $TASKS
-  clm/clm_contextbench/scripts/run_levels.sh ours     ours-s$SEED     $TASKS
-done
+. .venv/bin/activate
+export JOBS=12 CAP=26
+run=clm/clm_contextbench/scripts/run_levels.sh
+seed() { ls tools/ContextBench/tasks | grep -- "-seed$1\$" | grep -v L12800; }
 ```
 
-How long it takes, from the seed-42 runs on one H100:
+`JOBS` is how many trials one run starts at once, and `CAP` is the limit for the machine
+across all windows. Every trial takes one Docker network, and a Docker daemon has about 30
+by default; lower `CAP` if `docker network ls` already lists more than a handful.
 
-- One arm of one seed took about 18 minutes at 12 to 18 trials at a time. The longest
-  single trial sets the floor, 12 to 15 minutes however many run at once.
-- The largest log level can go off track and run past 30 minutes.
-- So one seed with both arms is about 40 minutes, and the three seeds above about two hours.
-
-The command can be run again after an interruption: tasks that already have a result are
-skipped. Seeds 42 to 49 exist. See the top of
-[`run_levels.sh`](clm/clm_contextbench/scripts/run_levels.sh) for its settings; the one
-that matters is `JOBS` (trials at once, default 12).
-
-To learn where the difference comes from, two more arms on one seed:
+With two GPUs, window 1 runs the ablation on the first server:
 
 ```bash
-TASKS=$(ls tools/ContextBench/tasks | grep -- '-seed42$')
-clm/clm_contextbench/scripts/run_levels.sh ours-paper-skill paper-skill-s42 $TASKS   # new harness, paper's method text
-clm/clm_contextbench/scripts/run_levels.sh ours-no-overflow no-overflow-s42 $TASKS   # no move-to-disk on overflow
+$run ours                 ours-s42            $(seed 42) &&
+$run ours-paper-skill     paper-skill-s42     $(seed 42) &&
+$run ours-roundtrip-only  roundtrip-only-s42  $(seed 42) &&
+$run ours-no-housekeeping no-housekeeping-s42 $(seed 42) &&
+$run ours-no-overflow     no-overflow-s42     $(seed 42) &&
+$run baseline             baseline-s42        $(seed 42)
 ```
 
-### 5. Read the results
+Window 2 runs the new seeds on the second server:
 
 ```bash
-# FLOPs for the baseline runs (the modified harness writes them itself)
-PYTHONPATH=clm python -m clm_harness.flops_metrics.snapshot_flops --model-key 9b --write \
-  results/baseline-s42 results/baseline-s43 results/baseline-s44 > /dev/null
+export API_BASE=http://127.0.0.1:18001/v1
+$run ours     ours-s43     $(seed 43) &&
+$run baseline baseline-s43 $(seed 43) &&
+$run ours     ours-s44     $(seed 44) &&
+$run baseline baseline-s44 $(seed 44) &&
+$run ours     ours-s45     $(seed 45) &&
+$run baseline baseline-s45 $(seed 45)
+```
 
-python clm/clm_contextbench/scripts/compare.py \
-  baseline=results/baseline-s42,results/baseline-s43,results/baseline-s44 \
-  ours=results/ours-s42,results/ours-s43,results/ours-s44
+Window 3 runs the largest log level of the same runs, one trial at a time:
+
+```bash
+export JOBS=1
+big=log-triage-L12800-seed
+$run ours             ours-s42        ${big}42 &&
+$run ours             ours-s43        ${big}43 &&
+$run baseline         baseline-s43    ${big}43 &&
+$run ours-paper-skill paper-skill-s42 ${big}42 &&
+$run ours             ours-s44        ${big}44 &&
+$run baseline         baseline-s44    ${big}44
+```
+
+With one GPU, window 1 runs everything in the order of the table, and window 3 is the
+same as above:
+
+```bash
+$run ours                 ours-s42            $(seed 42) &&
+$run ours-paper-skill     paper-skill-s42     $(seed 42) &&
+$run ours                 ours-s43            $(seed 43) &&
+$run baseline             baseline-s43        $(seed 43) &&
+$run ours-roundtrip-only  roundtrip-only-s42  $(seed 42) &&
+$run ours-no-housekeeping no-housekeeping-s42 $(seed 42) &&
+$run ours                 ours-s44            $(seed 44) &&
+$run baseline             baseline-s44        $(seed 44)
+```
+
+With more than two GPUs, each further server can take two more seeds the same way
+(seeds 46 and 47 on port 18002, and so on), but 12 more trials at once need more Docker
+networks than a default daemon has. With root, add
+`"default-address-pools": [{"base": "10.200.0.0/16", "size": 24}]` to
+`/etc/docker/daemon.json`, keeping what is already in the file, restart Docker, and raise
+`CAP` by 12 per server. This has not been tried here.
+
+A queue stops at the first run that is interrupted. Any of these commands can be given
+again afterwards: tasks that already have a result are skipped. Do not give the same run
+twice at the same time. The settings are described at the top of
+[`run_levels.sh`](clm/clm_contextbench/scripts/run_levels.sh).
+
+**A two-hour session.**
+
+| When | What |
+|---|---|
+| Before | Step 1, the model and the container image, if the machine can be reached early. |
+| 0:00 | Step 2 for each GPU, then step 3. About 15 minutes with the model already on disk, about 30 without. |
+| 0:15 to 0:30 | Start the windows. |
+| 1:45 | Press Ctrl-C in every window, then do step 5 and copy the archive off the machine. |
+
+That leaves 75 to 90 minutes of running, which is about four runs per queue: A1 to A4 and
+B1 to B4 with two GPUs, A1, A2, B1 and B2 with one. Trials that are cut off at the end
+have no grade and are left out of every table; the runs they belong to still count for
+the levels that finished.
+
+### 5. Read the results and send them back
+
+```bash
+# FLOPs for the released-harness runs (the modified harness writes them itself)
+PYTHONPATH=clm python -m clm_harness.flops_metrics.snapshot_flops --model-key 9b --write results/baseline-s* > /dev/null
+
+# one column per run
+python clm/clm_contextbench/scripts/compare.py $(for r in results/*-s4[2-9]; do echo "$(basename $r)=$r"; done)
 ```
 
 The table gives the reward per level and per task family, how many trials ended at the
-context limit (`wN`), model calls, prompt tokens and FLOPs. Each trial's own files are in
-`results/<run>/<task>/`: the grade in `verifier/contextbench_result.json`, the token and
-FLOPs record in `agent/flops.json`, and every context that was sent in
+context limit (`wN`), model calls, prompt tokens and FLOPs. A column can pool several runs
+of one arm, for example `ours=results/ours-s43,results/ours-s44`. Each trial's own files
+are in `results/<run>/<task>/`: the grade in `verifier/contextbench_result.json`, the
+token and FLOPs record in `agent/flops.json`, and every context that was sent in
 `agent/context_snapshots/`.
 
-To share a run, send the `results/` folder and the output of `git rev-parse HEAD`.
+To send the runs back, pack the folder. It comes to about 1 MB per trial, and each run's
+`ARM.txt` already records the commit and the settings it ran with:
+
+```bash
+tar czf clm-results.tar.gz results
+```
 
 ### If something goes wrong
 
 - **`all predefined address pools have been fully subnetted`** in a trial's log: the
-  Docker daemon ran out of networks, because every trial needs one. Lower `JOBS`.
+  Docker daemon ran out of networks, because every trial needs one. Lower `CAP`.
 - **A trial that failed to start is skipped on the next run**, because it left a
   `result.json`. Delete its folder under `results/<run>/` and run the command again.
 - **Do not edit this checkout while a run is going.** Trials started later would use the
@@ -236,6 +368,10 @@ To share a run, send the `results/` folder and the output of `git rev-parse HEAD
   running may leave containers behind; list them with
   `docker ps --format '{{.Names}}' | grep -- '-seed[0-9]*__env'` and remove them with
   `docker rm -f`.
+- **One trial holds a queue up:** `docker ps` shows which trials are still running. Stop
+  the window as above, then give it the rest of its queue, starting with the run after
+  the one that hung. The trial that hung has no result, so giving its run again later
+  starts it over.
 - **Exact FLOPs:** by default the share of each prompt served from the server's cache is
   estimated. Starting the server with `VLLM_EXTRA=--enable-prompt-tokens-details` makes
   it exact; that flag has not been tried with this vLLM version.

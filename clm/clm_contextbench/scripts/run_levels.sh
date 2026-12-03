@@ -4,10 +4,14 @@
 #   clm/clm_contextbench/scripts/run_levels.sh <arm> <run name> <task> [<task> ...]
 #
 # Arms:
-#   baseline          the released harness (a checkout of main) with the paper's method text
-#   ours              this checkout's harness with its housekeeping and the `ctx` method text
-#   ours-paper-skill  this checkout's harness and housekeeping, but the paper's method text
-#   ours-no-overflow  as `ours`, without moving turns to disk when the context overflows
+#   baseline              the released harness (a checkout of main) with the paper's method text
+#   ours                  this checkout's harness with its housekeeping and the `ctx` method text
+#   ours-paper-skill      this checkout's harness and housekeeping, but the paper's method text
+#   ours-no-overflow      as `ours`, without moving turns to disk when the context overflows
+#   ours-no-housekeeping  as `ours`, without any housekeeping by the harness: only the `ctx`
+#                         command and the `ctx` method text
+#   ours-roundtrip-only   this checkout's harness with every optional setting off and the
+#                         paper's method text: the always-on change alone
 #
 # A task is a folder name under $CONTEXTBENCH/tasks, for example kv-store-R130-seed42.
 # Results go to $RESULTS/<run name>/<task>/ and each trial's console output to
@@ -15,7 +19,8 @@
 # so the same command can be run again after an interruption.
 #
 # Settings (environment variables):
-#   JOBS          trials at once on this machine, across every run     (default 12)
+#   JOBS          trials this run starts at once                       (default 12)
+#   CAP           trials at once on this machine, across every run     (default: JOBS)
 #   CONTEXTBENCH  the ContextBench checkout                            (default <repo>/tools/ContextBench)
 #   BASELINE_CLM  the `clm` folder of a checkout of main               (default <repo>/tools/baseline-main/clm)
 #   RESULTS       where runs are written                               (default <repo>/results)
@@ -26,12 +31,17 @@
 #   EXTRA         extra `harbor trials start` arguments
 #   DRY_RUN=1     print each command instead of running it
 #
-# JOBS: every trial gets its own Docker network, and a Docker daemon has only about 30 of
+# CAP: every trial gets its own Docker network, and a Docker daemon has only about 30 of
 # them by default. Past that, trials fail to start with "all predefined address pools have
 # been fully subnetted" and other users of the daemon cannot start containers either. The
 # limit is counted from the trial networks that exist, so it holds across several of these
-# scripts running at once. Two trials of the same task never run at the same time: Harbor
-# names the container after the trial, so they would share one and corrupt each other.
+# scripts running at once; give them all the same CAP. To run two of them side by side,
+# each against its own model server, use for example JOBS=12 CAP=24 for both.
+#
+# Two trials of the same task never run at the same time, in whichever run they are:
+# Harbor names the container after the trial, so they would share one and corrupt each
+# other. Runs started side by side should therefore use different seeds, or the second
+# only waits for the first.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
@@ -58,7 +68,7 @@ if [ "${1:-}" = "--one" ]; then
   while :; do
     flock 9
     nets=$(docker network ls --format '{{.Name}}')
-    if [ "$(echo "$nets" | grep -c -- '-seed[0-9]*__env_default$')" -lt "$CB_JOBS" ] \
+    if [ "$(echo "$nets" | grep -c -- '-seed[0-9]*__env_default$')" -lt "$CB_CAP" ] \
        && ! echo "$nets" | grep -qx -- "$net"; then
       break
     fi
@@ -81,7 +91,7 @@ if [ "${1:-}" = "--one" ]; then
 fi
 
 # ---------------------------------------------------------------- the launcher
-ARM=${1:?usage: run_levels.sh <baseline|ours|ours-paper-skill|ours-no-overflow> <run name> <task> ...}
+ARM=${1:?usage: run_levels.sh <arm> <run name> <task> ... (the arms are listed at the top of this file)}
 RUN=${2:?run name}
 shift 2
 [ $# -gt 0 ] || { echo "no tasks given" >&2; exit 2; }
@@ -100,6 +110,12 @@ case "$ARM" in
   ours-no-overflow)
     CODE=$ROOT/clm
     ARM_ARGS="--agent-kwarg skill=ctx $HOUSEKEEPING" ;;
+  ours-no-housekeeping)
+    CODE=$ROOT/clm
+    ARM_ARGS="--agent-kwarg skill=ctx --agent-kwarg ctx_tool=true" ;;
+  ours-roundtrip-only)
+    CODE=$ROOT/clm
+    ARM_ARGS="" ;;
   *) echo "unknown arm: $ARM" >&2; exit 2 ;;
 esac
 [ -d "$CODE/clm_contextbench" ] || { echo "no harness code at $CODE" >&2; exit 2; }
@@ -109,7 +125,7 @@ export CB_CONTEXTBENCH=${CONTEXTBENCH:-$ROOT/tools/ContextBench}
 export CB_RESULTS=${RESULTS:-$ROOT/results}
 export CB_MODEL=${MODEL:-openai/qwen35-9b} CB_API_BASE=${API_BASE:-http://127.0.0.1:18000/v1}
 export CB_FLOPS_KEY=${FLOPS_KEY:-9b} CB_JOBS=${JOBS:-12} CB_HARBOR=${HARBOR:-harbor}
-export CB_EXTRA=${EXTRA:-}
+export CB_CAP=${CAP:-$CB_JOBS} CB_EXTRA=${EXTRA:-}
 # The arm's code comes first on the path, ahead of an installed copy of this package.
 export PYTHONPATH=$CODE OPENAI_API_KEY=${OPENAI_API_KEY:-EMPTY}
 [ -d "$CB_CONTEXTBENCH/tasks" ] || { echo "no ContextBench tasks at $CB_CONTEXTBENCH/tasks" >&2; exit 2; }
