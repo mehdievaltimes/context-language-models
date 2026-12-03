@@ -358,7 +358,33 @@ tar czf clm-results.tar.gz results
 - **`all predefined address pools have been fully subnetted`** in a trial's log: the
   Docker daemon ran out of networks, because every trial needs one. Lower `CAP`.
 - **A trial that failed to start is skipped on the next run**, because it left a
-  `result.json`. Delete its folder under `results/<run>/` and run the command again.
+  `result.json`. `run_levels.sh` reports it as `FAILED`. Delete its folder under
+  `results/<run>/` and run the command again.
+- **`unable to create session key: disk quota exceeded`** in a trial's log, with disk
+  space to spare: the account has run out of kernel keys, 200 per user unless root raises
+  `kernel.keys.maxkeys`. Every container leaves a session keyring behind, and where
+  `results/` is on NFS the kernel keeps it as long as it caches the container's
+  credentials. On 2 December that stopped every container start after about 175 trials,
+  for every user of the account. `grep "^ *$(id -u):" /proc/key-users` shows how many are
+  in use (the fourth column). Reading the finished trials again frees them:
+  `chmod -R u+r results/<run>/*-seed*`, then `find results/<run> -readable > /dev/null`.
+- **`NanoCPUs can not be set`** in a trial's log: Docker runs rootless without the `cpu`
+  cgroup controller, so the task's CPU limit cannot be applied. Add
+  `export EXTRA="--cpus ignore"` before starting the runs.
+- **vLLM says the driver is too old:** vLLM 0.33 and later are built for CUDA 13 only.
+  With a CUDA 12 driver (`nvidia-smi` shows `CUDA Version: 12.x`), vLLM 0.32.0 has a
+  CUDA 12.9 build. This installs it with `uv`; the A6000 runs of 2 and 3 December used it:
+
+  ```bash
+  uv venv --python 3.12 tools/vllm-venv
+  uv pip install --python tools/vllm-venv/bin/python \
+    "https://github.com/vllm-project/vllm/releases/download/v0.32.0/vllm-0.32.0%2Bcu129-cp38-abi3-manylinux_2_28_x86_64.whl" \
+    "torchcodec==0.16.0+cu129" \
+    --extra-index-url https://download.pytorch.org/whl/cu129 --index-strategy unsafe-best-match
+  ```
+
+  Pinning `torchcodec` matters: the newest one on PyPI is built for CUDA 13, and the
+  server then fails to start looking for `libnvrtc.so.13`.
 - **Do not edit this checkout while a run is going.** Trials started later would use the
   edited code.
 - **Every trial fails at once:** check that the server answers (`curl` above) and that
