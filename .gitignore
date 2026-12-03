@@ -4,6 +4,8 @@ __pycache__/
 .venv/
 jobs/
 clm_icl_runs/
-results/
+results/*
+!results/README.md
+!results/trials.csv
 .env
 tools/
