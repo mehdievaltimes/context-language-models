@@ -60,6 +60,10 @@ text. "Modified" is an earlier state of this branch with its own method text.
 - Where the modified harness still loses points, the model slipped: it skipped a question
   in three trials, and in two sudoku trials it repeated the previous move's cell.
 
+Every graded trial behind these tables is one row of
+[`results/trials.csv`](results/trials.csv), and [`results/README.md`](results/README.md)
+describes each run. The raw trial files are not in the repository.
+
 ## Why the released harness loses runs
 
 Every early ending that was inspected followed the same chain. Not all 14 were inspected.
@@ -129,7 +133,8 @@ git worktree add --detach tools/baseline-main 3c89408
 python3.12 -m venv tools/vllm-venv && tools/vllm-venv/bin/pip install vllm==0.34.0
 ```
 
-`tools/` and `results/` are ignored by git.
+`tools/` and `results/` are ignored by git, except the index of the 2 December runs
+(`results/README.md` and `results/trials.csv`).
 
 ### 2. Serve the model
 
