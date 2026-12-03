@@ -86,7 +86,15 @@ if [ "${1:-}" = "--one" ]; then
   done
   flock -u 9
   exec 9>&-
-  if wait "$pid"; then echo "done $t"; else echo "FAILED $t (see $CB_RESULTS/$CB_RUN/_logs/$t.log)"; fi
+  if ! wait "$pid"; then
+    echo "FAILED $t (see $CB_RESULTS/$CB_RUN/_logs/$t.log)"
+  # Harbor exits 0 when the trial's container fails to start: the error is only in result.json.
+  elif ! python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])).get("exception_info") is not None)' \
+         "$out/result.json" 2>/dev/null; then
+    echo "FAILED $t (Harbor recorded an error in $out/result.json; delete that folder to run it again)"
+  else
+    echo "done $t"
+  fi
   exit 0
 fi
 

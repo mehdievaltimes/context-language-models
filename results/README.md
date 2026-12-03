@@ -1,8 +1,10 @@
-# ContextBench results, 2 December 2026
+# ContextBench results, 2 and 3 December 2026
 
 Trials of the CLM harness on [ContextBench](https://github.com/RulinShao/ContextBench) with
 Qwen3.5-9B, served by vLLM 0.34.0 on one H100, all run on 2 December 2026. A trial is one
 task run once. The runs were stopped after about an hour, so several are incomplete.
+Six more runs, complete and on three seeds, were made on two RTX A6000 on 2 and 3
+December: see [below](#runs-on-two-rtx-a6000-2-and-3-december).
 
 The comparison quoted in the repository README is `baseline-q9b-s42` against `h3-q9b-s42`.
 
@@ -33,6 +35,40 @@ of them.
 - The model samples at temperature 0.7 with no fixed seed, so a rerun of the same task can
   score differently.
 
+## Runs on two RTX A6000, 2 and 3 December
+
+Runs A1, A6 and B1 to B4 of the plan in the repository README: the released harness and
+the arm `ours` on all 32 levels of seeds 42, 43 and 44, made from commit `b6b52a4` of this
+branch (its harness code is the same as at `91323fa`). Each harness had its own vLLM
+0.32.0 server (the CUDA 12.9 build) on one RTX A6000 48 GB, with 0.65 of the card, while
+another job was also running on both GPUs. All six runs went at once, at most 16 trials at
+a time, with `EXTRA="--cpus ignore"`.
+
+| Folder | What ran | Code | Tasks given | Graded trials | Mean reward | Ended at context limit | FLOPs (×10¹⁵) | Interrupted |
+|---|---|---|---|---|---|---|---|---|
+| `baseline-q9b-a6000-s42` | Released harness with the paper's method text | repository commit `3c89408` | all 32 levels, seed 42 | 32 | 0.669 | 10 | 120 | 0 |
+| `baseline-q9b-a6000-s43` | Released harness with the paper's method text | repository commit `3c89408` | all 32 levels, seed 43 | 32 | 0.685 | 12 | 117 | 0 |
+| `baseline-q9b-a6000-s44` | Released harness with the paper's method text | repository commit `3c89408` | all 32 levels, seed 44 | 32 | 0.663 | 11 | 107 | 0 |
+| `ours-q9b-a6000-s42` | Modified harness, arm `ours` | repository commit `b6b52a4` | all 32 levels, seed 42 | 32 | 0.985 | 0 | 138 | 0 |
+| `ours-q9b-a6000-s43` | Modified harness, arm `ours` | repository commit `b6b52a4` | all 32 levels, seed 43 | 32 | 0.964 | 0 | 135 | 0 |
+| `ours-q9b-a6000-s44` | Modified harness, arm `ours` | repository commit `b6b52a4` | all 32 levels, seed 44 | 32 | 0.970 | 0 | 139 | 0 |
+
+- Over the three seeds the released harness averages 0.673 and the modified one 0.973, and
+  every seed gives the same order. 50 and 71 of the 96 trials scored 1, and 33 and 0
+  ended at the context limit. The modified harness used 412 × 10¹⁵ FLOPs against 343, and
+  56 × 10¹² per operation against 69.
+- Moving turns to disk (`n_overflow_pageouts` in `agent/usage.json`) fired in 8 of the 96
+  modified trials, 10 times in all, so run A5 is more than a repeat of A1.
+- The six runs took 5 hours 17 minutes. A trial took 32 minutes on average with the
+  released harness (the longest 130, `needle-retention-K2-C224-seed43`) and 20 with the
+  modified one (the longest 79, `log-triage-L12800-seed42`).
+- 18 trials (7 released, 11 modified) first failed to start, because the account ran
+  out of kernel keys (see "If something goes wrong" in the repository README), and were
+  run again. Only the second attempts are counted here.
+- The FLOPs of the released-harness trials were computed afterwards with
+  `snapshot_flops --write`, as the repository README says.
+- These trial folders (about 1.1 GB) are not in the repository either.
+
 ## What is in this folder
 
 - `<run>/<task>/` is one trial. The task name gives the family, the level and the seed, for
@@ -45,7 +81,7 @@ of them.
     trajectory, the final context, and per-step timing.
   - `config.json`, `result.json`: Harbor's record of the trial and its settings.
 - `<run>/ARM.txt`: when the run was launched and with which settings.
-- `trials.csv`: one row per graded trial (128 rows) with reward, operations, how it
+- `trials.csv`: one row per graded trial (320 rows) with reward, operations, how it
   ended, calls, tokens and FLOPs.
 - `_code/<version>/`: the harness code each modified version ran (`clm/`), with
   `diff-vs-BASE.patch` against the commit named in `BASE`. These versions were not git
