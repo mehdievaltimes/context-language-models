@@ -116,6 +116,25 @@ How much of each prompt was already in the server's prefix cache decides the hea
   granularity (`...+message_prefix_replay`): prompt sizes are the server's, the cached
   share is an estimate.
 
+`flops.json` also holds a `suffix_cache_reuse` block: an estimate of what the same calls
+would cost on a server with [Suffix Cache Reuse](../../suffix_cache_reuse/) (SCR), which a
+run served without it cannot measure.
+[`flops_metrics/suffix_reuse.py`](flops_metrics/suffix_reuse.py) replays the saved contexts
+line by line and applies SCR's own rules to each call: text that survives after the first
+change is relocated instead of computed, for the 6 longest surviving spans of at least 64
+tokens, less 16 tokens at the end of each. The block has two FLOPs figures from that one
+replay:
+
+- `prefix_cache_flops`: an ordinary prefix cache.
+- `scr_flops`: the same with SCR.
+
+Compare `scr_flops` with `prefix_cache_flops`, not with `cache_aware_flops`. Without the
+server's cached-token counts, `cache_aware_flops` is replayed by whole messages, so a
+message that grew at its end is charged in full; the line replay charges only what was
+added. The module's docstring lists what the estimate leaves out. The main points: it
+works on lines and not tokens, and it prices the steps this run took, although a model
+served with SCR could take different ones.
+
 To compute it for finished runs, including ones recorded before `flops.json` existed
 (standard library only, no tokenizer needed):
 

@@ -32,6 +32,10 @@ that an earlier call also began with count as cached, each weighted by its share
 the characters of that call's prompt. An edit of an early turn therefore re-prefills
 everything after it, as it does on the server.
 
+``suffix_cache_reuse`` in the result is a separate estimate: what the same calls would
+have cost on a server with Suffix Cache Reuse, next to a prefix cache replayed the same
+way. See :mod:`.suffix_reuse` for how it is made and what it leaves out.
+
     python -m clm_harness.flops_metrics.snapshot_flops --model-key 9b RUN_OR_TRIAL_DIR ...
 """
 
@@ -51,6 +55,7 @@ from .kv_cache_flops import (
     resolve_attn_geometry,
     resolve_n_body,
 )
+from . import suffix_reuse
 
 SNAPSHOT_DIRNAME = "context_snapshots"
 FLOPS_FILENAME = "flops.json"
@@ -134,6 +139,48 @@ def _usage_from_trajectory(logs_dir: Path, n_calls: int) -> list[dict[str, Any]]
         out.append({"prompt_tokens": m.get("prompt_tokens"),
                     "cached_tokens": m.get("cached_tokens"),
                     "completion_tokens": m.get("completion_tokens")})
+    return out
+
+
+def _suffix_reuse_estimate(calls: list[dict[str, Any]], prompts: list[float], generation: float,
+                           n_body: float | None, geometry: tuple[int, int] | None
+                           ) -> dict[str, Any]:
+    """The ``suffix_cache_reuse`` block of a run's FLOPs record: prefill and FLOPs with a
+    prefix cache and with Suffix Cache Reuse, both from the line-level replay of
+    :mod:`.suffix_reuse`, so the two are comparable with each other."""
+    try:
+        r = suffix_reuse.replay(zip((c["messages"] for c in calls), prompts))
+    except Exception as exc:  # the estimate must not cost a run its FLOPs record
+        return {"error": f"{type(exc).__name__}: {exc}"}
+    out: dict[str, Any] = {
+        "what": "estimate from a line-level replay of the saved contexts "
+                "(flops_metrics/suffix_reuse.py); not measured on a server",
+        "settings": r["settings"],
+        "line_weights": r["line_weights"],
+        "n_calls_changed": r["n_calls_changed"],
+        "n_calls_relocated": r["n_calls_relocated"],
+        "n_spans_relocated": r["n_spans_relocated"],
+        "prefix_hit_tokens": round(r["prefix_hit_tokens"]),
+        "relocated_tokens": round(r["relocated_tokens"]),
+        "prefix_cache_prefill_tokens": round(r["prefix_cache_prefill_tokens"]),
+        "scr_prefill_tokens": round(r["scr_prefill_tokens"]),
+        "prefix_cache_flops": None, "scr_flops": None, "scr_vs_prefix_cache": None,
+    }
+    if n_body:
+        def flops(prefill: float, pairs: float) -> float:
+            total = 2.0 * n_body * (prefill + generation)
+            if geometry:
+                pf = PrefillResult(n_turns=r["n_calls"], naive_prefill_tokens=r["prompt_tokens"],
+                                   cache_aware_attn_pairs=pairs)
+                total += attention_flops_from_prefill(
+                    pf, generation, geometry[0], geometry[1])["cache_aware_attn_flops"]
+            return total
+
+        out["prefix_cache_flops"] = flops(r["prefix_cache_prefill_tokens"],
+                                          r["prefix_cache_attn_pairs"])
+        out["scr_flops"] = flops(r["scr_prefill_tokens"], r["scr_attn_pairs"])
+        if out["prefix_cache_flops"]:
+            out["scr_vs_prefix_cache"] = round(out["scr_flops"] / out["prefix_cache_flops"], 4)
     return out
 
 
@@ -248,6 +295,7 @@ def compute_run_flops(
             out["naive_attn_flops"], out["cache_aware_attn_flops"] = attn_naive, attn_cached
         out["naive_flops"] = out["naive_flops_linear"] + attn_naive
         out["cache_aware_flops"] = out["cache_aware_flops_linear"] + attn_cached
+    out["suffix_cache_reuse"] = _suffix_reuse_estimate(calls, prompts, generation, n_body, geometry)
     return out
 
 
@@ -289,11 +337,12 @@ def main(argv: list[str] | None = None) -> int:
         if not runs:
             print(f"{root}: no context snapshots found", file=sys.stderr)
             continue
-        totals = {"calls": 0, "naive_tok": 0, "ca_tok": 0, "gen": 0, "naive": 0.0, "ca": 0.0}
+        totals = {"calls": 0, "naive_tok": 0, "ca_tok": 0, "gen": 0, "naive": 0.0, "ca": 0.0,
+                  "prefix": 0.0, "scr": 0.0}
         if not args.json:
             print(f"== {root}  ({len(runs)} runs; FLOPs in units of 1e15)")
             print(f"{'run':36} {'calls':>6} {'prompt tok':>11} {'prefilled':>10} {'cached':>7} "
-                  f"{'generated':>10} {'FLOPs':>9} {'no cache':>9}")
+                  f"{'generated':>10} {'FLOPs':>9} {'no cache':>9} {'prefix*':>9} {'SCR*':>9}")
         for name, logs in runs:
             fn = write_run_flops if args.write else compute_run_flops
             r = fn(logs, model_key=args.model_key, n_body=args.n_body)
@@ -306,15 +355,22 @@ def main(argv: list[str] | None = None) -> int:
             totals["gen"] += r["completion_tokens"]
             totals["naive"] += r["naive_flops"] or 0.0
             totals["ca"] += r["cache_aware_flops"] or 0.0
+            est = r["suffix_cache_reuse"]
+            totals["prefix"] += est.get("prefix_cache_flops") or 0.0
+            totals["scr"] += est.get("scr_flops") or 0.0
             print(f"{name:36} {r['n_llm_calls']:>6} {r['naive_prefill_tokens']:>11} "
                   f"{r['cache_aware_prefill_tokens']:>10} {r['cache_saved_frac']:>7.0%} "
                   f"{r['completion_tokens']:>10} {peta(r['cache_aware_flops']):>9} "
-                  f"{peta(r['naive_flops']):>9}")
+                  f"{peta(r['naive_flops']):>9} {peta(est.get('prefix_cache_flops')):>9} "
+                  f"{peta(est.get('scr_flops')):>9}")
         if not args.json:
             saved = 1 - totals["ca_tok"] / totals["naive_tok"] if totals["naive_tok"] else 0.0
             print(f"{'TOTAL':36} {totals['calls']:>6} {totals['naive_tok']:>11} "
                   f"{totals['ca_tok']:>10} {saved:>7.0%} {totals['gen']:>10} "
-                  f"{peta(totals['ca'] or None):>9} {peta(totals['naive'] or None):>9}")
+                  f"{peta(totals['ca'] or None):>9} {peta(totals['naive'] or None):>9} "
+                  f"{peta(totals['prefix'] or None):>9} {peta(totals['scr'] or None):>9}")
+            print("* estimates from a line-level replay of the saved contexts: with a prefix "
+                  "cache, and with Suffix Cache Reuse (see flops_metrics/suffix_reuse.py)")
     return 0
 
 
