@@ -17,3 +17,6 @@ clm/clm_harness/flops_metrics/suffix_reuse.py
 # tests are run locally for sanity and not committed; upstream's own file stays
 clm/tests/*
 !clm/tests/test_context_string.py
+
+# local archives of result folders
+results-*.tar.gz*
