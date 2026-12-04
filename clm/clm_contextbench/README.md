@@ -44,28 +44,14 @@ OPENAI_API_KEY=EMPTY harbor trials start -p cb_tasks/kv-store-R1000-seed42 -e do
 [`clm_harness`](../clm_harness/README.md#serving). The server's context window must hold
 `context_budget_tokens + max_tokens` (32768 + 8192).
 
-A step-by-step guide to running the released harness against this branch's, with the
-scripts in [`scripts/`](scripts/), is in the [repository README](../../README.md#run-the-comparison).
-
 ### Under ContextBench v0.1
 
 The command above is for the paper release of ContextBench. v0.1 grades only contexts that
 were recorded with its own recorder into `<trial>/contextbench_harness/` on the host, and
 only through its host verifier, so a `ClmStream` trial is invalid there ("the harness
-recorded no snapshots"). [`v01/clm_stream_v01.py`](v01/clm_stream_v01.py) has
-`ClmStreamV01`, a `ClmStream` that also hands each of `ClmAgent`'s snapshots to that
-recorder: `agent` (a context about to be sent) as `sent`, `turn` and `final` under their
-own names. It changes nothing the model sees. With the v0.1 checkout, this package and
-the `v01` folder on `PYTHONPATH`:
-
-```bash
-harbor trials start -p <ContextBench v0.1>/tasks/kv-store-R1000-seed42 -e docker \
-    -a clm_stream_v01:ClmStreamV01 -m openai/qwen36-27b \
-    --agent-kwarg api_base=http://localhost:8000/v1 \
-    --verifier contextbench.harbor.verifiers:ContextBenchVerifier
-```
-
-`scripts/run_levels.sh` does this by itself when `CONTEXTBENCH` is a v0.1 checkout.
+recorded no snapshots"). The v0.1 runs quoted in the repository README used a `ClmStream`
+that also hands each of `ClmAgent`'s snapshots to that recorder (`ClmStreamV01`); it is
+not in the repository.
 
 ## Settings of the paper's runs
 
@@ -121,13 +107,14 @@ already (`contextbench package --method-file ...`), the skill is not inserted tw
 
 Other values: `skill=none` runs without a skill; `skill=<name>` reads
 `<skills_dir>/<name>/<family>.md`; an absolute path names a skill directory directly.
-`skills_dir` defaults to this adapter's own [`skills/`](skills/) when it has that name, and
+`skills_dir` defaults to this adapter's own `skills/` folder when it has that name, and
 otherwise to ContextBench's `clm_exp/skills`. Only `skill=clm` is sha-checked.
 
 ### The `ctx` skill
 
-[`skills/ctx/`](skills/ctx/) is a second method text, written for the harness's optional
-housekeeping (see the `clm_harness` README). Each operation is one `ctx` command instead of
+`skill=ctx` is a second method text, written for the harness's optional housekeeping
+(see the `clm_harness` README). Its files are not in the repository; the adapter reads
+them from `skills/ctx/<family>.md` in this folder. Each operation is one `ctx` command instead of
 a Python heredoc, and the model does not cut its own trace, because the harness does. It
 is not the paper's method and is not what the paper's numbers were measured with. Run it
 with:
@@ -148,8 +135,8 @@ The trial's `agent/` directory holds `ClmAgent`'s usual outputs (`trajectory.jso
 `usage.json`, `timing.json`, `trajectory.ctx.json`) and:
 
 - `context_snapshots/turn-NNNN.json`: `ClmAgent`'s per-call snapshots of the context sent to
-  the model. The paper release of ContextBench grades these; v0.1 grades the copies
-  `ClmStreamV01` records in `<trial>/contextbench_harness/` instead.
+  the model. The paper release of ContextBench grades these; v0.1 grades copies
+  made with its own recorder in `<trial>/contextbench_harness/` instead.
 - `interactive_stream.json`: ops delivered and total, `terminated_by`, refusals, and which
   command released each op.
 - `clm_stream.json`: the skill (name, path, sha16), the sha16 of the full instruction, and the

@@ -35,7 +35,10 @@ model one `bash` tool and lets it manage its own context by editing a file.
 ### Optional housekeeping
 
 Four settings, all off by default, take work off the model that is the same in every
-task. With them off the harness behaves as described above.
+task. With them off the harness behaves as described above. `keep_edit_turns`,
+`keep_reasoning_turns` and `overflow_policy=archive` are implemented in
+`context_utils/housekeeping.py`, which is not in the repository; without that file the
+harness refuses those three settings.
 
 - **`keep_edit_turns=N`: editing commands do not pile up.** Once an edit is applied, the
   command that made it and the harness's receipt only describe a change that is already
@@ -99,6 +102,10 @@ Each trial's agent log directory holds these files:
 
 ### FLOPs of a run
 
+`flops.json` is written by `flops_metrics/snapshot_flops.py` and
+`flops_metrics/suffix_reuse.py`, which are not in the repository; without them a run
+writes no `flops.json` and the rest of this section does not apply.
+
 Every run writes `flops.json`: LM calls, prompt tokens with and without the prefix cache,
 generated tokens, and, when the model size is known, inference FLOPs. Pass
 `flops_model_key` (`9b` or `27b`) or `flops_n_body` to get the FLOPs; this is independent
@@ -119,7 +126,7 @@ How much of each prompt was already in the server's prefix cache decides the hea
 `flops.json` also holds a `suffix_cache_reuse` block: an estimate of what the same calls
 would cost on a server with [Suffix Cache Reuse](../../suffix_cache_reuse/) (SCR), which a
 run served without it cannot measure.
-[`flops_metrics/suffix_reuse.py`](flops_metrics/suffix_reuse.py) replays the saved contexts
+`flops_metrics/suffix_reuse.py` replays the saved contexts
 line by line and applies SCR's own rules to each call: text that survives after the first
 change is relocated instead of computed, for the 6 longest surviving spans of at least 64
 tokens, less 16 tokens at the end of each. The block has two FLOPs figures from that one

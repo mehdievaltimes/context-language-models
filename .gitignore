@@ -4,9 +4,16 @@ __pycache__/
 .venv/
 jobs/
 clm_icl_runs/
-results/*
-!results/README.md
-!results/trials.csv
-!results/trials-*.csv
+results/
 .env
 tools/
+# kept local, not committed: what runs, checks or interprets experiments
+clm/clm_contextbench/scripts/
+clm/clm_contextbench/skills/
+clm/clm_contextbench/v01/
+clm/clm_harness/context_utils/housekeeping.py
+clm/clm_harness/flops_metrics/snapshot_flops.py
+clm/clm_harness/flops_metrics/suffix_reuse.py
+# tests are run locally for sanity and not committed; upstream's own file stays
+clm/tests/*
+!clm/tests/test_context_string.py

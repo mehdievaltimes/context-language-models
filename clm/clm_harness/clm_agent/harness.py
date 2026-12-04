@@ -51,7 +51,10 @@ from harbor.models.agent.context import AgentContext
 from ..agent_trajectory_format.harness_export import export_ctx_trajectory, response_metrics
 from ..agent_trajectory_format.models import Agent as CtxAgent
 from ..flops_metrics import resolve_n_body
-from ..flops_metrics.snapshot_flops import call_usage, write_run_flops
+try:
+    from ..flops_metrics.snapshot_flops import call_usage, write_run_flops
+except ImportError:        # flops_metrics/snapshot_flops.py is kept out of the repository
+    call_usage = write_run_flops = None
 from ..utils import tokens as tk
 from ..utils import pricing
 from ..utils.budget import BudgetController
@@ -61,7 +64,10 @@ from ..utils.skills import SkillMount
 from ..utils.lm_compat import token_cap_key
 from ..context_env.edit_gate import resolve_allow_edit_growth
 from ..context_env.env import ARCHIVE_SUBDIR, ContextEnv
-from ..context_utils import housekeeping
+try:
+    from ..context_utils import housekeeping
+except ImportError:        # context_utils/housekeeping.py is kept out of the repository
+    housekeeping = None
 from ..context_utils.context_string import for_model, render_removed
 from ..context_env.paths import Paths
 from ..utils.tool_schemas import BASH_TOOL
@@ -396,6 +402,12 @@ class ClmAgent(BaseAgent):
         self.overflow_policy = str(overflow_policy or "stop").strip().lower()
         if self.overflow_policy not in ("stop", "archive"):
             raise ValueError(f"overflow_policy must be stop|archive, got {overflow_policy!r}")
+        if housekeeping is None and (self.keep_edit_turns is not None
+                                     or self.keep_reasoning_turns is not None
+                                     or self.overflow_policy == "archive"):
+            raise ValueError("keep_edit_turns, keep_reasoning_turns and overflow_policy=archive "
+                             "need clm_harness/context_utils/housekeeping.py, which is not in "
+                             "the repository")
         self.overflow_target_ratio = min(max(float(overflow_target_ratio), 0.1), 1.0)
         self.ctx_tool = self._as_bool(ctx_tool)
         self._ctx.ctx_tool = self.ctx_tool
@@ -733,7 +745,9 @@ class ClmAgent(BaseAgent):
                 # The server's token counts for this call go into the snapshot of what
                 # was sent, so the run's FLOPs can be computed from its log directory
                 # alone (flops_metrics.snapshot_flops).
-                tk.annotate(self.logs_dir, self._snap_step - 1, {"usage": call_usage(response)})
+                if call_usage is not None:
+                    tk.annotate(self.logs_dir, self._snap_step - 1,
+                                {"usage": call_usage(response)})
                 turn_metrics = response_metrics(response)
                 self.cost += pricing.completion_cost_usd(response, model)
 
@@ -872,11 +886,12 @@ class ClmAgent(BaseAgent):
             # Token and FLOPs accounting of the whole run, in flops.json. Written for
             # every run; the FLOPs fields need a model size (flops_model_key or
             # flops_n_body) and are null without one.
-            try:
-                write_run_flops(self.logs_dir, model_key=self.flops_model_key,
-                                n_body=self.flops_n_body)
-            except Exception as exc:  # accounting must never crash a run
-                logger.warning("FLOPs summary failed: %s: %s", type(exc).__name__, exc)
+            if write_run_flops is not None:
+                try:
+                    write_run_flops(self.logs_dir, model_key=self.flops_model_key,
+                                    n_body=self.flops_n_body)
+                except Exception as exc:  # accounting must never crash a run
+                    logger.warning("FLOPs summary failed: %s: %s", type(exc).__name__, exc)
 
             context.cost_usd = self.cost
             context.n_input_tokens = usage_totals["prompt_tokens"]
