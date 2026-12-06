@@ -158,6 +158,15 @@ own method text (`skill=ctx`).
   levels, where the released harness scores 0.987 and this fork 0.992. That run stopped
   there for cost.
 
+<p align="center"><img src="assets/contextbench-by-difficulty.png" width="100%" alt="Context per model call and score against level difficulty, released harness and this fork"></p>
+
+The same runs by difficulty: the 32 levels sorted by stream length ÷ context window and
+averaged in groups of four. "The paper's harness" is Released and "Ours" is this fork. Once
+the stream is longer than the window, the released harness's context reaches the limit and
+its score falls to 0.15; this fork stays under the limit.
+
+Slides of the talk: [`presentation/context-engineering-and-clms.pdf`](presentation/context-engineering-and-clms.pdf).
+
 **Limits**
 
 - One seed and one run per level. The separate changes were not ablated.
